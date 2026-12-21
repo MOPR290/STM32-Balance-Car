@@ -34,5 +34,9 @@ _bak_*/
 .workbuddy/
 .slidep/
 
+# Office 临时锁文件
+~$*
+
 /_*.py
 *.pptx
+/_已移除文件/
