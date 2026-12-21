@@ -1,0 +1,309 @@
+--- main.c.bak_imu2k
++++ main.c
+@@ -58,7 +58,7 @@
+ /*          K3进入Current Ctrl（电流闭环，两轮同步给一条指令），K4进入电流零点校准*/
+ /*          （K2原为Speed Ctrl：速度环串电流环，速度环输出即两轮各自的电流目标）*/
+-/*电流环跑在DMA1通道1传输完成中断里，20kHz，与PWM同一节拍；编码器同在1kHz中断里，50ms读一次*/
++/*电流环跑在DMA1通道1传输完成中断里，20kHz，与PWM同一节拍；TIM1中断跑2kHz，其中1ms节拍由2分频得到*/
+ /*Te/Ce测试界面用K2、K3加减左轮占空比，K4保存并返回主界面；测试期间右轮始终保持短路制动*/
+-/*本次不显示IMU数据，但ISR仍按1kHz读取，姿态数据保留在AccRaw/GyroRaw中供后续使用*/
++/*IMU按2kHz读取，每次突发读12字节约70us；六轴各做时间常数0.7ms的一阶低通后再交给姿态解算*/
+ /*DS:Ce=Ea/(n*减速比)，Ea=Ua-Ia*Ra，Ra取额定2.15Ω；n为输出轴rpm，乘减速比换成转子rpm*/
+ /*    Te:一阶系统i(t)=Iss*(1-e^(-t/τ))，电流升到稳态63.2%所用的时间就是τ=L/R*/
+@@ -73,4 +73,5 @@
+       · 角度环 1ms  PD ：u = Kp·(θ-θref) + Kd·θ̇，输出电流指令 mA
+       · 速度环 50ms PI ：输出倾角指令 θref，1ms 低通 τ=16ms 后限幅 ±8°
++      采样：IMU 2kHz 读取 + 每轴 0.7ms 一阶低通，姿态解算仍 1kHz 消费最新值
+ 
+   已实现：
+@@ -124,5 +125,5 @@
+ #define SER_PERIOD_MS	25			//示波帧发送节拍，25ms=40Hz；9600下一帧21字节占21.88ms，占87.5%，余量3.1ms
+ uint8_t SerDiv;						//示波帧发送分频计数，1ms中断里累加，满25ms发一次
+-volatile uint16_t SerTxCnt;			//示波帧启动成功的累计次数，主界面显示，用来判断中断里到底有没有在发
++uint8_t Tick1ms;					//2kHz中断里分频出1ms节拍的计数，0/1
+ uint8_t IMUOK;
+ uint8_t AttRawView = 1;						//姿态页显示模式：0=角度页，1=原始三轴页，K2切换
+@@ -521,5 +522,5 @@
+ 		{
+ 			OLED_Printf(0, 0,  OLED_8X16, "Balance Car v1.0");
+-			OLED_Printf(0, 16, OLED_6X8,  "9k6 40Hz T=%d", SerTxCnt);	//版本标记+发送计数：数字要一直涨
++			OLED_Printf(0, 16, OLED_6X8,  "9k6 40Hz IMU 2k");	//版本标记：串口波特率、示波帧率、IMU采样率
+ 			OLED_Printf(0, 24, OLED_6X8,  "K1:Balance");
+ 			OLED_Printf(0, 32, OLED_6X8,  "K2:Att K3:Speed");
+@@ -582,5 +583,5 @@
+ 		else if (MenuState == MENU_ATT)
+ 		{
+-			/*先取一份快照：1kHz中断在后台改这三个轴，逐行读可能出现同一屏内
++			/*先取一份快照：2kHz中断在后台改这三个轴，逐行读可能出现同一屏内
+ 			  三行来自不同采样拍。对"看哪个轴在感受重力"这个用途，快照已足够*/
+ 			int16_t AX = AccRaw[0], AY = AccRaw[1], AZ = AccRaw[2];
+@@ -590,5 +591,5 @@
+ 			{
+ 				/*ID 不对时把读到的值打出来：00=SPI没通  FF=片选/接线问题  69=正常*/
+-				OLED_Printf(0, 0,  OLED_6X8, "Attitude 1kHz");
++				OLED_Printf(0, 0,  OLED_6X8, "Attitude 2kHz");
+ 				OLED_Printf(0, 16, OLED_6X8, "IMU NOT FOUND");
+ 				OLED_Printf(0, 24, OLED_6X8, "WHO_AM_I=%02X", LSM6DS3_WhoAmI);
+@@ -602,5 +603,5 @@
+ 				    · 绕横轴转动时哪个陀螺在变 → 那个轴就是俯仰角速度轴
+ 				  符号判据：前倾时前向轴应为负、陀螺轴为正，两者同号才能直接互补融合*/
+-				OLED_Printf(0, 0,  OLED_6X8, "RAW XYZ  1kHz");
++				OLED_Printf(0, 0,  OLED_6X8, "RAW XYZ  2kHz");
+ 				OLED_Printf(0, 8,  OLED_6X8, "AX%+06d AY%+06d", AX, AY);
+ 				OLED_Printf(0, 16, OLED_6X8, "AZ%+06d", AZ);
+@@ -620,5 +621,5 @@
+ 				  Pitch = 融合输出；Acc = 加速度计单次；Gyro = 陀螺单拍增量积分
+ 				  正常现象：静止时三路应基本重合，晃动时 Acc 抖、Gyro 平滑、Pitch 跟 Gyro*/
+-				OLED_Printf(0, 0, OLED_6X8, "Attitude 1kHz");
++				OLED_Printf(0, 0, OLED_6X8, "Attitude 2kHz");
+ 
+ 				Att_ShowAngle(8,  "Pitch ", Att_Pitch16);
+@@ -673,5 +674,4 @@
+ 		                            CurActL,
+ 		                            SpdCmdRaw);
+-		SerTxCnt ++;						//主界面用它确认"每圈真的发出去了"
+ 
+ 		/*OLED更新*/
+@@ -682,113 +682,138 @@
+ void TIM1_UP_IRQHandler(void)
+ {
++	uint8_t Do1ms;
++
+ 	if (TIM_GetITStatus(TIM1, TIM_IT_Update) == SET)
+ 	{
+-		/*定时中断函数1ms自动执行一次*/
++		/*定时中断函数500us自动执行一次（2kHz）*/
+ 		/*进入中断后立刻清标志位，这样退出前再查标志，就能判断ISR是否执行超时*/
+ 		TIM_ClearITPendingBit(TIM1, TIM_IT_Update);
+ 
+-		Key_Tick();			//调用按键模块的Tick函数，内部20ms采样一次
+-		Serial_CmdTick();	//上位机指令保持计时，SER_CMD_TIMEOUT_MS=0时是空函数（无代码）
+-
+-		/*转速平滑：50ms的实测转速是阶梯量，1ms一次的一阶平滑把它摊开，
+-		  供20kHz电流环算反电动势前馈（时间常数8ms，远快于速度环）*/
+-		SpeedLoop_FilterTick();
+-
++		/*---------------- 2kHz 段：IMU 读取 + 每轴一阶低通 ----------------*/
++		/*一次突发读12字节，含片选开销约70us，占500us周期的14%；
++		  20kHz电流环抢占优先级更高，SPI传到一半也能被它打断，不影响PWM节拍*/
+ 		if (IMUOK)			//IMU初始化成功才读取，避免对空总线发SPI
+ 		{
+-			/*1kHz读一次IMU，一次突发读12字节，9MHz下约11.6us*/
+ 			LSM6DS3_ReadAxes(AccRaw, GyroRaw);
+ 
+-			/*姿态解算：减零偏 → 加速度计 atan2 → 陀螺单拍增量 → 自适应互补滤波
+-			  纯整数约8~10us，与SPI合计约20us，1ms预算内余量充足
+-			  放在1kHz而不是参考工程的200Hz，是为了让后续直立环直接拿到新鲜角度*/
+-			Att_Update(AccRaw, GyroRaw);
+-		}
+-
+-		/*直立环 1ms：同步实测角 → 低通出指令 → PD 出电流。三段各是一个纯函数*/
+-		{
+-			int32_t th  = (int32_t)BAL_TH_SIGN * (int32_t)Att_Pitch16;
+-
+-			BalTheta = (int16_t)th;
+-
+-			if (BalEn)
+-			{
+-				/*倒地保护：倾角超过 ±40° 直接停机，否则电机会拖着车满地跑*/
+-				if (th > BAL_FALL_LSB || th < -BAL_FALL_LSB)
+-				{
+-					BalFall = 1;
+-					Balance_SetEnable(0, &PidSpd);
++			/*六轴各做一次 τ=0.7ms 的一阶低通：压制2kHz采样带内的传感器噪声，
++			  再把结果以1kHz交给姿态解算，等效于2倍过采样后降采样，
++			  解算和所有控制环的周期保持不变*/
++			Att_FilterAxes(AccRaw, GyroRaw);
++		}
++
++		/*---------------- 2分频：以下全部保持原来的 1ms 节拍 ----------------*/
++		Do1ms = 0;
++		Tick1ms ++;
++		if (Tick1ms >= 2)
++		{
++			Tick1ms = 0;
++			Do1ms = 1;
++		}
++
++		if (Do1ms)
++		{
++			Key_Tick();			//调用按键模块的Tick函数，内部20ms采样一次
++			Serial_CmdTick();	//上位机指令保持计时，SER_CMD_TIMEOUT_MS=0时是空函数（无代码）
++
++			/*转速平滑：50ms的实测转速是阶梯量，1ms一次的一阶平滑把它摊开，
++			  供20kHz电流环算反电动势前馈（时间常数8ms，远快于速度环）*/
++			SpeedLoop_FilterTick();
++
++			if (IMUOK)
++			{
++				/*姿态解算：减零偏 → 加速度计 atan2 → 陀螺单拍增量 → 自适应互补滤波
++				  吃的是2kHz低通后的最新值，但积分步长仍是1ms（陀螺增量系数按1ms算），
++				  所以本函数必须留在1ms分支里，挪到2kHz分支会把角度增量翻倍
++				  纯整数约8~10us，1ms预算内余量充足*/
++				Att_Update(Att_AccFlt, Att_GyroFlt);
++			}
++
++			/*直立环 1ms：同步实测角 → 低通出指令 → PD 出电流。三段各是一个纯函数*/
++			{
++				int32_t th  = (int32_t)BAL_TH_SIGN * (int32_t)Att_Pitch16;
++
++				BalTheta = (int16_t)th;
++
++				if (BalEn)
++				{
++					/*倒地保护：倾角超过 ±40° 直接停机，否则电机会拖着车满地跑*/
++					if (th > BAL_FALL_LSB || th < -BAL_FALL_LSB)
++					{
++						BalFall = 1;
++						Balance_SetEnable(0, &PidSpd);
++					}
++					else
++					{
++						BalThetaRef = -PitchRef_Filter(SpdCmdRaw, &SpdCmdQ4);
++						BalCurCmd  = AngleLoop_Update(BalThetaRef, BalTheta,
++						                              (int16_t)((int32_t)BAL_TH_SIGN * (int32_t)Att_GyroRaw),
++						                              &PidAng);
++						CurRefL = BalCurCmd;		//两轮同一条指令：直立环只管前后，不做差速
++						CurRefR = BalCurCmd;
++					}
+ 				}
+ 				else
+ 				{
+-					BalThetaRef = -PitchRef_Filter(SpdCmdRaw, &SpdCmdQ4);
+-					BalCurCmd  = AngleLoop_Update(BalThetaRef, BalTheta,
+-					                              (int16_t)((int32_t)BAL_TH_SIGN * (int32_t)Att_GyroRaw),
+-					                              &PidAng);
+-					CurRefL = BalCurCmd;		//两轮同一条指令：直立环只管前后，不做差速
+-					CurRefR = BalCurCmd;
+-				}
+-			}
+-			else
+-			{
+-				BalCurCmd = 0;
+-			}
+-		}
+-
+-		/*电流采样与100点滑动平均：1kHz进入一次，每次替换CurSampleIdx位置上最旧的样本，
+-		  用“加新值、减旧值”的方式维护累加和，避免每次都循环100次求和*/
+-		{
+-			uint16_t RawL = ADC_GetRaw(ADC_CURRENT_LEFT);	//DMA已在20kHz后台刷新，这里直接取最新值
+-			uint16_t RawR = ADC_GetRaw(ADC_CURRENT_RIGHT);
+-
+-			CurSum_L += (int32_t)RawL - (int32_t)CurSampleBuf_L[CurSampleIdx];	//先减掉将被覆盖的旧样本
+-			CurSum_R += (int32_t)RawR - (int32_t)CurSampleBuf_R[CurSampleIdx];
+-			CurSampleBuf_L[CurSampleIdx] = RawL;			//再把新样本填进去
+-			CurSampleBuf_R[CurSampleIdx] = RawR;
+-
+-			/*瞬时电流：直接用本次读到的原始值换算，反映的是当前这一个采样点*/
+-			CurInst_L = ADC_RawToCurrentmA(ADC_CURRENT_LEFT,  RawL);
+-			CurInst_R = ADC_RawToCurrentmA(ADC_CURRENT_RIGHT, RawR);		//右轮已在ADC层取反
+-
+-			CurAvgRaw_L = (uint16_t)(CurSum_L / 100);		//100点平均值，仍为ADC原始值
+-			CurAvgRaw_R = (uint16_t)(CurSum_R / 100);
+-
+-			/*换算成电流单位A：1LSB=1.6113mA，零点取可校准的运行时零点，右轮取反*/
+-			CurAvg_L = ADC_RawToCurrentA(ADC_CURRENT_LEFT,  CurAvgRaw_L);
+-			CurAvg_R = ADC_RawToCurrentA(ADC_CURRENT_RIGHT, CurAvgRaw_R);
+-
+-			CurSampleIdx ++;								//环形缓冲区指针后移
+-			if (CurSampleIdx >= 100) {CurSampleIdx = 0;}	//到尾部回到开头
+-		}
+-
+-		/*示波帧已从本中断里撤掉，改由主循环末尾的 printf 发（见 while 结尾）：
+-		  USART1 只留一条发送通道，中断不再碰数据寄存器，否则 printf 的阻塞发送
+-		  会和中断的逐字节发送交叠成乱码。Serial_SendScope 函数保留，
+-		  将来要恢复"中断发帧"再把它接回来*/
+-
+-		/*编码器：每50ms取一次增量，50ms/次足够测速，1kHz里不必每拍都读*/
+-		EncDiv ++;
+-		if (EncDiv >= 50)
+-		{
+-			EncDiv = 0;
+-			EncL = Encoder_Get(1);			//左电机，TIM2
+-			EncR = Encoder_Get(2);			//右电机，TIM4
+-
+-			/*速度环：测速后做PI，输出直接写电流环目标；不使能时只测速*/
+-			SpeedLoop_Update(EncL, EncR);
+-
+-			/*直立页：速度环的输出不是电流而是倾角指令，走另一条路
+-			  两者互斥——直立页里 SpeedLoop 是关的，速度页里 BalEn 是 0*/
+-			if (BalEn)
+-			{
+-				SpdCmdRaw = SpeedLoop_PitchUpdate(
+-				                (int16_t)(((int32_t)SpdRefL + SpdRefR) / 2),
+-				                (int16_t)(((int32_t)SpdActL + SpdActR) / 2),
+-				                &PidSpd);
+-			}
+-
+-		}
+-
+-		/*退出前再次检查标志位：若已置1，说明本次ISR执行时间超过了1ms，发生了中断重叠*/
++					BalCurCmd = 0;
++				}
++			}
++
++			/*电流采样与100点滑动平均：1kHz进入一次，每次替换CurSampleIdx位置上最旧的样本，
++			  用“加新值、减旧值”的方式维护累加和，避免每次都循环100次求和*/
++			{
++				uint16_t RawL = ADC_GetRaw(ADC_CURRENT_LEFT);	//DMA已在20kHz后台刷新，这里直接取最新值
++				uint16_t RawR = ADC_GetRaw(ADC_CURRENT_RIGHT);
++
++				CurSum_L += (int32_t)RawL - (int32_t)CurSampleBuf_L[CurSampleIdx];	//先减掉将被覆盖的旧样本
++				CurSum_R += (int32_t)RawR - (int32_t)CurSampleBuf_R[CurSampleIdx];
++				CurSampleBuf_L[CurSampleIdx] = RawL;			//再把新样本填进去
++				CurSampleBuf_R[CurSampleIdx] = RawR;
++
++				/*瞬时电流：直接用本次读到的原始值换算，反映的是当前这一个采样点*/
++				CurInst_L = ADC_RawToCurrentmA(ADC_CURRENT_LEFT,  RawL);
++				CurInst_R = ADC_RawToCurrentmA(ADC_CURRENT_RIGHT, RawR);		//右轮已在ADC层取反
++
++				CurAvgRaw_L = (uint16_t)(CurSum_L / 100);		//100点平均值，仍为ADC原始值
++				CurAvgRaw_R = (uint16_t)(CurSum_R / 100);
++
++				/*换算成电流单位A：1LSB=1.6113mA，零点取可校准的运行时零点，右轮取反*/
++				CurAvg_L = ADC_RawToCurrentA(ADC_CURRENT_LEFT,  CurAvgRaw_L);
++				CurAvg_R = ADC_RawToCurrentA(ADC_CURRENT_RIGHT, CurAvgRaw_R);
++
++				CurSampleIdx ++;								//环形缓冲区指针后移
++				if (CurSampleIdx >= 100) {CurSampleIdx = 0;}	//到尾部回到开头
++			}
++
++			/*示波帧已从本中断里撤掉，改由主循环末尾的 printf 发（见 while 结尾）：
++			  USART1 只留一条发送通道，中断不再碰数据寄存器，否则 printf 的阻塞发送
++			  会和中断的逐字节发送交叠成乱码。Serial_SendScope 函数保留，
++			  将来要恢复"中断发帧"再把它接回来*/
++
++			/*编码器：每50ms取一次增量，50ms/次足够测速，1kHz里不必每拍都读*/
++			EncDiv ++;
++			if (EncDiv >= 50)
++			{
++				EncDiv = 0;
++				EncL = Encoder_Get(1);			//左电机，TIM2
++				EncR = Encoder_Get(2);			//右电机，TIM4
++
++				/*速度环：测速后做PI，输出直接写电流环目标；不使能时只测速*/
++				SpeedLoop_Update(EncL, EncR);
++
++				/*直立页：速度环的输出不是电流而是倾角指令，走另一条路
++				  两者互斥——直立页里 SpeedLoop 是关的，速度页里 BalEn 是 0*/
++				if (BalEn)
++				{
++					SpdCmdRaw = SpeedLoop_PitchUpdate(
++					                (int16_t)(((int32_t)SpdRefL + SpdRefR) / 2),
++					                (int16_t)(((int32_t)SpdActL + SpdActR) / 2),
++					                &PidSpd);
++				}
++
++			}
++		}	/*1ms 节拍结束*/
++
++		/*退出前再次检查标志位：若已置1，说明本次ISR执行时间超过了500us，发生了中断重叠*/
+ 		if (TIM_GetITStatus(TIM1, TIM_IT_Update) == SET)
+ 		{
+@@ -798,5 +823,5 @@
+ 
+ 		/*退出前读取计数器的值，此值即ISR占用时间（TIM1计数时钟1MHz，1个计数=1us）*/
+-		/*注意该值包含中断响应延迟，比实际代码耗时要大1~2us*/
++		/*注意该值包含中断响应延迟，比实际代码耗时要大1~2us；周期500us，读数应远小于500*/
+ 		ISRTime = TIM_GetCounter(TIM1);
+ 	}

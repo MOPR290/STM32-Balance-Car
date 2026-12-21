@@ -1,0 +1,221 @@
+--- ../06-位置环防位置漂移/User/main.c	2026-12-11 12:19:05.395821800 +0800
++++ User/main.c	2026-12-11 14:40:54.162330200 +0800
+@@ -64,17 +64,23 @@
+ /*    Te:一阶系统i(t)=Iss*(1-e^(-t/τ))，电流升到稳态63.2%所用的时间就是τ=L/R*/
+ 
+ /*==============================================================================
+-  本项目：06-位置环防位置漂移（在 05-直立环与速度环 基础上增量开发）
++  本项目：07-角速度环输出超前 + 滞后校正（在 06-位置环防位置漂移 基础上增量开发）
+ 
+-  目标：在四环直立的基础上加一条位置环，抑制斜坡上的缓慢滑动和平地上的位置漂移。
++  目标：在角速度环输出与电流环之间串两级一阶校正。超前级把相位提前（0.5Hz +45°），
++        滞后级把中高频增益压回去（3Hz −45°，13Hz 以上降到 1/α），串联后直流增益与
++        高频增益都是 1，等于"只买相位、不抬增益"。
+ 
+-  环路（四级串级 + 一条转向支路，周期由内到外递增）：
++  环路（四级串级 + 两条并联支路，周期由内到外递增）：
+       · 电流环 20kHz（02 已完成，参数不动，视为理想电流源）
+       · 角速度环 1ms PI：ωref - ω --PI--> 电流指令 mA（ω 就是 OLED 的 GX）
++      · 校正级  1ms 两拍：角速度环输出 --滞后(3Hz、−45°)--> --超前(0.5Hz、+45°)--> 限幅
++                         状态随 PidRate.FirstRun 清零，两级都在 ±BAL_CUR_MAX 限幅之前
+       · 角度环   1ms P ：θref - θ --P--> 目标角速度 ωref
+-      · 速度环  50ms PI：输出目标俯仰角 θref，1ms 低通 τ=16ms 后限幅 ±15°
++      · 速度环  50ms PI：输出目标俯仰角 θref，1ms 低通 τ=16ms 后限幅 ±10°
+       · 位置环  50ms PD：位置误差 mm --PD--> 倾角指令，与速度环输出并联叠加，
+                          合成后再钳到 ±BAL_SPD_OUT_MAX；停机/倒地时误差清零
++      · 并联角度支路 1ms P：θ - θref 直接出电流，与角速度环输出相加（类前馈），
++                         符号与主路一致（前倾为正给正电流）
+       · 转向环  50ms PI：差速目标 - 实测差速 --PI--> 差动电流 ΔI，
+                          与直立环并联合成 CurRefL=I+ΔI、CurRefR=I-ΔI
+       采样：IMU 2kHz 读取 + 每轴 2ms 一阶低通，姿态解算仍 1kHz 消费最新值
+@@ -85,20 +91,19 @@
+       右摇杆向右 → 目标差速为正（左快右慢）→ 车向右转
+ 
+   已实现：
+-      · Hardware/Balance.c —— 角度环 P + 角速度环 PI + 速度环 PI + 转向环 PI + 位置环 PD，纯整数
+-      · 直立三环（akp/rkp/rki/vkp/vki）与转向环（tkp/tki）均已固化为 12-09 蓝牙整定值
++      · Hardware/Balance.c —— 角度环 P + 角速度环 PI + 超前/滞后校正 + 速度环 PI
++                             + 转向环 PI + 位置环 PD，纯整数
++      · 全部增益固化为 12-11 定稿值（下方参数块逐条给出物理含义，PARAMS.md 有完整归档）
+       · 蓝牙格式 [pid,akp|rkp|rki|tkp|tki|vkp|vki,数值]，数值为物理值×1000（Q1000）
+-      · OLED 直立页：七个增益 + 状态 + 实测角/目标角 + 目标角速度 + 电流 + 差动电流 + 转速
++      · OLED 直立页：状态 + 实测角/目标角 + 目标角速度/电流 + 转速 + rKd
++                     （其余增益行已屏蔽，调参靠蓝牙，屏上只留一个 Kd 备查）
+       · 串口示波帧：直立页时三列换成 目标角/实测角/电流
+       · 倒地保护：|θ|>40° 自动停机；使能瞬间清积分，停机走短路制动
+ 
+-  与 05 上一版的差别：
+-      · 新增位置环 PD：50ms 累加 (SpdRef-SpdAct) 得到位置误差（µm），
+-        折成 mm 后做 PD，输出叠加到速度环的倾角指令上
+-      · 位置环增益与老项目（60mm 轮）逐点一致：2 角度LSB/mm、1.5 角度LSB/mm(ΔE)；
+-        轮径 65mm 只影响 rpm→µm 的累加系数（POS_UM_PER_RPM_Q10）
+-      · 停机、倒地、重新使能时位置误差与 PD 状态一起清零
+-      · 其余各环参数、限幅、电流环、IMU 采样全部未动
++  与 06 的差别（只动角速度环输出这一处，其余参数与逻辑不动）：
++      · Balance.c 新增 Lag_Update() / Lead_Update() 与八个 Q12 系数宏；
++      · RateLoop_Update 在自算 D 项之后、±BAL_CUR_MAX 限幅之前依次调用两级；
++      · PID 参数、限幅、位置环、轮速修正、电流环、IMU 采样全部沿用 06。
+ 
+   角度约定：-32768~32767 ↔ -180~+180°，1 LSB = 360/65536 = 0.0054932°
+             显示与串口统一用 0.1° 整数（Att_ToDeg10）
+@@ -335,38 +340,47 @@
+ 	  电流环：Kp 0.6943 CCR/mA、Ki·Ts 0.0384 CCR/mA每拍，输出限幅 ±3600CCR（满占空比）
+ 	          按相位裕度 90° 重配：Kp=2.430V/A、Ki=2686/s，零点 176Hz、穿越 250Hz，
+ 	          GM 27.3dB；1A 阶跃无过冲、2% 调节 3.85ms；Q12 为 2844、157
+-  角度环：Kp [陀螺LSB/角度LSB]，无积分、无微分，输出限幅 ±BAL_RATE_MAX
+-  角速度环：Kp [mA/陀螺LSB]、Ki·Ts [mA/陀螺LSB每拍]，输出限幅 ±1200mA
+-  速度环：Kp [角度LSB/rpm]、Ki·Ts（Ts=50ms），输出限幅 ±1820（±10°）
+-  转向环：Kp [mA/rpm(差速)]、Ki·Ts（Ts=50ms），输出限幅 ±BAL_TURN_CUR_MAX(600mA)
+-  位置环：Kp [角度LSB/mm]、Kd [角度LSB/mm(ΔE)]，输出限幅 ±1820（±10°）
+-  ★ 位置环按老项目（60mm 轮）逐点等价：老项目 Kp=200、Kd=150、输出单位 0.01 角度LSB
+-    且最后统一 /100，等效 2 与 1.5 角度LSB/mm；本车位置误差同样取 mm、输出同样取
+-    角度LSB，所以直接填 8192(=2.000)、6144(=1.500)，轮径只进 rpm→µm 的累加系数。
+-  ★ 直立三环与转向环按 12-09 蓝牙整定值固化，转向环与速度环再减半：
+-      akp=0.786、rkp=0.110、rki=0.004、vkp=9.000、vki=0.250
+-      tkp=4.000→2.000、tki=0.100→0.050（减半）
+-      并联角度支路 prakp=0.100、prakd=0.789
+-    下面填的是 Q12，由 Q1000 四舍五入得来：
+-      786→3219、110→450、4→16、9000→36864、250→1024、2000→8192、50→205
+-      100→410、789→3232
+-  ★ vkp=9 角度LSB/rpm：误差 1rpm 给 9 LSB（0.05°），202rpm 顶满 ±10°。
+-    起步时误差远大于此，速度环是满偏输出，靠 1ms 低通（τ=16ms）摊成斜坡；
+-    饱和期间条件抗饱和冻结积分，vki 只在误差小于 202rpm 之后才真正起作用。
+-    Ti = vkp/(vki/Ts) = 9/(0.25/0.05) = 1.8s，减半时 Kp、Ki 同比例缩，积分时间不变。
+-  ★ tkp=2.0 mA/rpm：满杆差速 150rpm 时 P 项 300mA，为 BAL_TURN_CUR_MAX 的一半，
+-    即满杆=半个差动电流上限；tki=0.05 mA/rpm每50ms ⇒ Ti = 2/(0.05/0.05) = 2s。
+-    （减半的目的是压掉转向环的抖振，Ti 不变，只降整体增益）
+-  角度环已改为纯 P，只借 KpQ/QBits；KdQ 只有并联支路在用  
++	  角度环：Kp [陀螺LSB/角度LSB]，纯 P（KdQ=0），输出限幅 ±BAL_RATE_MAX
++	  角速度环：Kp [mA/陀螺LSB]、Ki·Ts [mA/陀螺LSB每拍]，输出限幅 ±1200mA
++	  速度环：Kp [角度LSB/rpm]、Ki·Ts（Ts=50ms），输出限幅 ±1820（±10°）
++	  转向环：Kp [mA/rpm(差速)]、Ki·Ts（Ts=50ms），输出限幅 ±BAL_TURN_CUR_MAX(600mA)
++	  位置环：Kp [角度LSB/mm]、Kd [角度LSB/mm(ΔE)]，输出限幅 ±1820（±10°）
++	  并联支路：Kp [mA/角度LSB]、Kd [mA/陀螺LSB经/628折回角度量纲]，
++	          限幅 ±BAL_CUR_MAX；该函数只读 KpQ 与 KdQ，KiQ 填什么都不参与运算
++	  ★ 07 定稿值（12-11 四次微调后实测最佳），左边是物理值、右边是这个数的实际含义：
++	      akp  0.786  角度误差 1 LSB 给 0.786 陀螺LSB 目标角速度；40° 内不饱和
++	      rkp  0.110  角速度误差 1 LSB 给 0.110 mA
++	      rki  0.0012 每拍再叠 0.0012 mA/LSB ⇒ Ti = rkp/(rki/Ts) = 0.11/1.22 = 90ms
++	      vkp  9.000  速度误差 1rpm 给 9 角度LSB（0.049°），202rpm 顶满 ±10°
++	      vki  0.250  每 50ms 再叠 0.25 LSB/rpm ⇒ Ti = 9/(0.25/0.05) = 1.8s
++	      tkp  0.610  差速误差 1rpm 给 0.610 mA，满杆 150rpm 给 92mA（上限 600 的 15%）
++	      tki  0.488  每 50ms 再叠 0.488 mA/rpm ⇒ Ti = 0.610/(0.488/0.05) = 62.5ms
++	      prakp 0.100 并联支路角度误差 1 LSB 直接给 0.100 mA
++	      prakd 0     Kd 置 0，支路只留 P（原 0.789 已撤，高增益下与主路抢着出力）
++	      poskp 0.488 位置误差 1mm 给 0.488 角度LSB（0.0027°），约 2mm 才出 1 LSB
++	      poskd 0.366 位置误差每变化 1mm 再补 0.366 角度LSB，Kd/Kp=0.75
++	  ★ vkp=9 时速度环是"饱和输出 + 低通摊斜坡"：起步误差远大于 202rpm，条件抗饱和
++	    冻结积分，vki 只在误差落进 202rpm 以内才真正起作用；饱和期间增益由低通决定。
++	  ★ 转向环 Ti 62.5ms，比速度环快 29 倍：差速是 50ms 一档的阶梯量，积分主要用来
++	    吃掉编码器量化的稳态偏差。tkp/tki 由 0.366/0.732 回调到 0.610/0.488 后，
++	    P 项比例出力回到上限的 15%（前版 1/11），比例与积分大致均衡；
++	    若直线上左右轻微来回摆，先把 tki 往下调，再考虑 tkp。
++	  ★ 位置环增益只有老项目（2 与 1.5 角度LSB/mm）的 1/4，Kd/Kp 保持老项目的 0.75：
++	    0.488/0.366 为四次微调值（历次 2.000/3.000 → 0.977/0.732 → 0.488/0.366）；
++	    位置环只负责几秒尺度的慢漂移，快动作交给速度环；
++	    代价是 Kp<0.5 后 E 按整 mm 截断，位置保持死区约 ±2mm（见 README）。
++	  下面填的是 Q12，由 Q1000 换算（×4096/1000 后四舍五入）：
++	      786→3219、110→450、1.2→5、9000→36864、250→1024
++	      610→2500、488→2000（tki 与 poskp 同值）、366→1500、100→410
+ 	========================================================================*/
+ 	MyPID_Init(&PidCurL,  2844,  157,  0,    3600, 12);			//左轮电流环 PI，PM=90°（Kp=2.430 Ki=2686）
+ 	MyPID_Init(&PidCurR,  2844,  157,  0,    3600, 12);			//右轮电流环 PI，PM=90°（Kp=2.430 Ki=2686）
+-	MyPID_Init(&PidAng,   3219,  0,    0,    BAL_RATE_MAX,  12);	//角度环 PD，akp=0.786
+-	MyPID_Init(&PidParaAng, 410, 400,  0,  BAL_CUR_MAX,  12);	//并联角度环 PD，prakp=0.100 prakd=0.789
+-	MyPID_Init(&PidRate,  450,   16,   0,    BAL_CUR_MAX,   12);	//角速度环 PI，rkp=0.110 rki=0.004
+-	MyPID_Init(&PidTurn,  4096,  4000,  0,    BAL_TURN_CUR_MAX, 12);	//转向环 PI，tkp=2.000 tki=0.050（较整定值减半）
++	MyPID_Init(&PidAng,   3219,  0,    0,    BAL_RATE_MAX,  12);	//角度环 P，akp=0.786（KdQ 置 0）
++	MyPID_Init(&PidParaAng, 410, 400,  0,  BAL_CUR_MAX,  12);	//并联角度环 P，prakp=0.100 prakd=0（KiQ 不参与）
++	MyPID_Init(&PidRate,  450,   5,   0,    BAL_CUR_MAX,   12);	//角速度环 PI，rkp=0.110 rki=0.0012
++	MyPID_Init(&PidTurn,  2500,  2000,  0,    BAL_TURN_CUR_MAX, 12);	//转向环 PI，tkp=0.610 tki=0.488
+ 	MyPID_Init(&PidSpd,   36864, 1024, 0,    BAL_SPD_OUT_MAX, 12);	//速度环 PI，vkp=9.000 vki=0.250，输出限幅 ±10°
+-	MyPID_Init(&PidPos,   8192,  0,    12288, BAL_SPD_OUT_MAX, 12);	//位置环 PD，poskp=2.000 poskd=1.500（每mm给2/1.5角度LSB）
++	MyPID_Init(&PidPos,   2000,   0,    1500, BAL_SPD_OUT_MAX, 12);	//位置环 PD，poskp=0.488 poskd=0.366（每mm给0.49/0.37角度LSB）
+ 	Serial_Init();			//USART1（PA9/PA10）9600，示波帧走TXE中断，可收摇杆包
+ 	CurAvg_Reset();			//滑动平均缓冲区用当前读数填满，避免上电后100ms内平均值偏小
+ 
+@@ -383,7 +397,7 @@
+ 		  "100\r\n" 就是目标100rpm，分辨率1rpm、无死区、不乘9
+ 		格式一（后查，兼容手机App）：[joystick,LH,LV,RH,RV]，LV/RH是±100百分比
+ 		直立页例外：摇杆只改目标速度与转向，**不切界面**——一切界面 BalEn 就被清零，
+-		          车会直接拍地。LV 满量程映射到 ±BAL_SPD_MAX（±400rpm），
++		          车会直接拍地。LV 满量程映射到 ±MAX_SPEED_RPM（±400rpm），
+ 		          RH 满量程映射到 ±BAL_TURN_SPD_MAX（±150rpm 差速）。
+ 		其余界面收到指令仍会切进速度界面并使能速度环；
+ 		注意这会打断正在进行的零点校准，校准期间别连上位机*/
+@@ -434,11 +448,9 @@
+ 				if (MenuState == MENU_BAL)
+ 				{
+ 					/*直立模式：摇杆直接当目标速度，不切界面。
+-					  Serial_GetJoystick 已按 ±100→±MAX_SPEED_RPM(500) 换算过，
+-					  这里再按比例缩到 ±BAL_SPD_MAX(400)——两侧上限不同（速度页 500、
+-					  直立页 400），比例 0.8，保留这个式子是为了以后单独改某一侧时不用再想起这里。
++					  Serial_GetJoystick 已按 ±100→±MAX_SPEED_RPM 换算过，两页同一个上限，
++					  这里原样用，不再按比例缩放。
+ 					  死区已在 Serial_GetJoystick 里做过（JOY_DEADZONE），这里不重复*/
+-					CmdSpd = (int16_t)((int32_t)CmdSpd * BAL_SPD_MAX / MAX_SPEED_RPM);
+ 					SpdRefL = CmdSpd;
+ 					SpdRefR = CmdSpd;
+ 
+@@ -538,15 +550,15 @@
+ 					/*按键调速 = 退出上位机接管，否则串口一超时就把刚调的值清零
+ 					  （SER_CMD_TIMEOUT_MS 关着时这句无副作用）*/
+ 					Serial_CmdRelease();
+-					if (SpdRefL < BAL_SPD_MAX)	{SpdRefL += 10;}
+-					else						{SpdRefL  = BAL_SPD_MAX;}
++					if (SpdRefL < MAX_SPEED_RPM)	{SpdRefL += 10;}
++					else							{SpdRefL  = MAX_SPEED_RPM;}
+ 					SpdRefR = SpdRefL;
+ 				}
+ 				else if (KeyNum == 3)	//K3：目标速度 -10rpm
+ 				{
+ 					Serial_CmdRelease();
+-					if (SpdRefL > -BAL_SPD_MAX)	{SpdRefL -= 10;}
+-					else						{SpdRefL  = -BAL_SPD_MAX;}
++					if (SpdRefL > -MAX_SPEED_RPM)	{SpdRefL -= 10;}
++					else							{SpdRefL  = -MAX_SPEED_RPM;}
+ 					SpdRefR = SpdRefL;
+ 				}
+ 				else if (KeyNum == 4)	//K4：返回
+@@ -658,27 +670,15 @@
+ 		}
+ 		else if (MenuState == MENU_BAL)
+ 		{
+-			/*七个增益用 Q1000 显示，和蓝牙 [pid,名称,数值] 发出去的数字完全一致，
+-			  看到多少就能原样发回去，不用心算换算。
+-			  第一行左侧是状态，右侧是架构标记；Tr 是转向环给出的差动电流。
+-			  这一页行数刚好排满，按键提示让位给数据，K1 启停 / K2K3 调速 / K4 退出*/
++			/*第一行左侧是状态，右侧是架构标记（四级串级 + 一路并联支路）。
++			  增益行只留 rKd：它是唯一不能在别处回读的量（蓝牙发过去就没了），
++			  出问题时要能一眼看到实际生效的 Q12 值，所以按 Q1000 打印出来。
++			  其余增益靠蓝牙回读即可，屏幕让位给实测数据，按键提示一并省了。
++			  注意：这里直接读 PidRate.KdQ，不要再走已删除的 Balance_GetGain。*/
+ 			if (BalEn)			{OLED_Printf(0, 0, OLED_6X8, "RUN  5+1Loop");}
+ 			else if (BalFall)	{OLED_Printf(0, 0, OLED_6X8, "FALL 5+1Loop");}
+ 			else				{OLED_Printf(0, 0, OLED_6X8, "STOP 5+1Loop");}
+ 
+-//			OLED_Printf(0,  8, OLED_6X8, "aKp%5d rKp%5d",
+-//			            Balance_GetGain(0, &PidAng, &PidRate, &PidTurn, &PidSpd),
+-//			            Balance_GetGain(1, &PidAng, &PidRate, &PidTurn, &PidSpd));
+-//			OLED_Printf(0, 16, OLED_6X8, "rKi%5d tKp%5d",
+-//			            Balance_GetGain(2, &PidAng, &PidRate, &PidTurn, &PidSpd),
+-//			            Balance_GetGain(3, &PidAng, &PidRate, &PidTurn, &PidSpd));
+-//			OLED_Printf(0, 24, OLED_6X8, "tKi%5d vKp%5d",
+-//			            Balance_GetGain(4, &PidAng, &PidRate, &PidTurn, &PidSpd),
+-//			            Balance_GetGain(5, &PidAng, &PidRate, &PidTurn, &PidSpd));
+-//			OLED_Printf(0, 32, OLED_6X8, "vKi%5d Tr%+04d",
+-//			            Balance_GetGain(6, &PidAng, &PidRate, &PidTurn, &PidSpd),
+-//			            BalTurnCmd);
+-
+ 			/*实测融合角，目标俯仰角，单位0.1°*/
+ 			OLED_Printf(0, 8, OLED_6X8, "Pitch%+05d Act%+05d",
+ 			            Att_ToDeg10(Att_Pitch16), Att_ToDeg10(BalThetaRef));
+@@ -686,7 +686,7 @@
+ 			/*目标角速度（陀螺LSB，1LSB=8.75mdps），角速度环输出的电流指令*/
+ 			OLED_Printf(0, 16, OLED_6X8, "Omega%+05d Act%+05d", BalRateRef, BalCurCmd);
+ 			OLED_Printf(0, 24, OLED_6X8, "Spd%+04d Act%+04d", SpdRefL, SpdActL);
+-			OLED_Printf(0, 32, OLED_6X8, "rKd%5d", (PidRate.KdQ * 1000 + 2048) >> 12);
++			OLED_Printf(0, 32, OLED_6X8, "rKd%5d", (PidRate.KdQ * 1000 + 2048) >> 12);	//Q12→Q1000，四舍五入
+ 		}
+ 		else if (MenuState == MENU_ATT)
+ 		{

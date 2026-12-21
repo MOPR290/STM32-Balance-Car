@@ -1,0 +1,17 @@
+--- Hardware/Balance.h.bak_rkd	2026-12-10 22:34:24.869087000 +0800
++++ Hardware/Balance.h	2026-12-10 22:35:48.239164900 +0800
+@@ -151,11 +151,11 @@
+    */
+ int16_t AngleLoop_Update(int16_t ThetaRef, int16_t ThetaAct, MyPID_t *Pid);
+ int16_t ParallelAngleLoop_Update(int16_t ThetaRef, int16_t ThetaAct, int16_t RateAct, MyPID_t *Pid);
+-/* 角速度环 PI，1ms 一拍：返回电流指令 mA（已按 Pid->OutMaxQ 限幅）。
++/* 角速度环 PID，1ms 一拍：返回电流指令 mA（已限幅 ±BAL_CUR_MAX）。
+    ★ 误差取 (RateAct - RateRef)：本环对象是负增益（电流>0 → GX 变小），
+      只有反着取误差才构成负反馈。内部把 Ref/Act 对调交给 MyPID_Compute，
+-     积分、限幅、抗饱和全部复用；对调后它的 D 项是对"目标"微分，
+-     所以本环的 KdQ 必须保持 0 */
++     积分、限幅、抗饱和全部复用；对调后它的 D 项是对"目标"微分，故调用前
++     临时置 KdQ=0 屏蔽，再由本函数对 RateAct 求一拍差分，符号取正 */
+ int16_t RateLoop_Update(int16_t RateRef, int16_t RateAct, MyPID_t *Pid);
+ 
+ /* 目标俯仰角低通，1ms 一拍：把 50ms 一跳的台阶摊成 τ=16ms 的斜坡。

@@ -1,0 +1,11 @@
+--- Hardware/Balance.h.bak_prakdGX	2026-12-10 20:39:53.138637900 +0800
++++ Hardware/Balance.h	2026-12-10 20:39:59.461499700 +0800
+@@ -150,7 +150,7 @@
+    再并联一个次要角度环，这个角度环输出直接接入电流环
+    */
+ int16_t AngleLoop_Update(int16_t ThetaRef, int16_t ThetaAct, MyPID_t *Pid);
+-int16_t ParallelAngleLoop_Update(int16_t ThetaRef, int16_t ThetaAct, MyPID_t *Pid);
++int16_t ParallelAngleLoop_Update(int16_t ThetaRef, int16_t ThetaAct, int16_t RateAct, MyPID_t *Pid);
+ /* 角速度环 PI，1ms 一拍：返回电流指令 mA（已按 Pid->OutMaxQ 限幅）。
+    ★ 误差取 (RateAct - RateRef)：本环对象是负增益（电流>0 → GX 变小），
+      只有反着取误差才构成负反馈。内部把 Ref/Act 对调交给 MyPID_Compute，

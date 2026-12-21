@@ -1,0 +1,20 @@
+--- Hardware/LSM6DS3.c.bak_imu2k
++++ Hardware/LSM6DS3.c
+@@ -125,10 +125,11 @@
+ 	LSM6DS3_WriteReg(LSM6DS3_REG_CTRL3_C, LSM6DS3_CTRL3_BDU | LSM6DS3_CTRL3_IF_INC);
+ 	
+-	/*加速度：1.66kHz，±2g*/
+-	/*1kHz中断里读一次，ODR必须高于读取频率，否则每次都拿到同一份旧数据*/
+-	LSM6DS3_WriteReg(LSM6DS3_REG_CTRL1_XL, LSM6DS3_ODR_1_66KHZ | LSM6DS3_XL_FS_2G);
+-	
+-	/*陀螺：1.66kHz，±245dps*/
+-	LSM6DS3_WriteReg(LSM6DS3_REG_CTRL2_G, LSM6DS3_ODR_1_66KHZ | LSM6DS3_G_FS_245DPS);
++	/*加速度：3.33kHz，±2g*/
++	/*IMU按2kHz读取，ODR必须高于读取频率，否则相邻两次会拿到同一份旧数据，
++	  低通也只是在重复值上空转；取3.33kHz留出余量*/
++	LSM6DS3_WriteReg(LSM6DS3_REG_CTRL1_XL, LSM6DS3_ODR_3_33KHZ | LSM6DS3_XL_FS_2G);
++	
++	/*陀螺：3.33kHz，±245dps*/
++	LSM6DS3_WriteReg(LSM6DS3_REG_CTRL2_G, LSM6DS3_ODR_3_33KHZ | LSM6DS3_G_FS_245DPS);
+ 	
+ 	return 1;

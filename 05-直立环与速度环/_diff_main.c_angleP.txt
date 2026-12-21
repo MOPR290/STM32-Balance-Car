@@ -1,0 +1,105 @@
+--- a/User/main.c
++++ b/User/main.c
+@@ -81,13 +81,13 @@
+ 
+   已实现：
+-      · Hardware/Balance.c —— 角度环 PD + 角速度环 PI + 速度环 PI，纯整数
+-      · 除电流环外，六个数（akp/akd/rkp/rki/vkp/vki）上电全为 0，蓝牙在线调
+-      · 蓝牙格式 [pid,akp|akd|rkp|rki|vkp|vki,数值]，数值为物理值×1000（Q1000）
+-      · OLED 直立页：六个增益 + 状态 + 实测角/目标角 + 目标角速度 + 电流 + 转速
++      · Hardware/Balance.c —— 角度环 P + 角速度环 PI + 速度环 PI，纯整数
++      · 除电流环外，五个数（akp/rkp/rki/vkp/vki）上电全为 0，蓝牙在线调
++      · 蓝牙格式 [pid,akp|rkp|rki|vkp|vki,数值]，数值为物理值×1000（Q1000）
++      · OLED 直立页：五个增益 + 状态 + 实测角/目标角 + 目标角速度 + 电流 + 转速
+       · 串口示波帧：直立页时三列换成 目标角/实测角/电流
+       · 倒地保护：|θ|>40° 自动停机；使能瞬间清积分，停机走短路制动
+ 
+   与 05 上一版的差别：
+-      · 角度环不再直接出电流，中间插了一级角速度环；角度环 Kd 默认 0
++      · 角度环不再直接出电流，中间插了一级角速度环；角度环已取消 D 项（改纯 P）
+       · BalThetaRef 去掉原来的取反：速度环输出为正表示希望前倾加速
+       · 电流环参数、IMU 采样与姿态解算、各环周期全部未动
+@@ -147,9 +147,9 @@
+ MyPID_t PidCurL, PidCurR;				//两轮电流环 PID 状态（CurrentLoop 中断里要用，不能 static）
+ 
+-/*---- 角度环 PD（1ms，TIM1 中断里跑）：θref - θ --> ωref ----*/
++/*---- 角度环 P（1ms，TIM1 中断里跑）：θref - θ --> ωref ----*/
+ volatile int16_t BalTheta;					//实测融合角，角度LSB（前倾为正）
+ volatile int16_t BalThetaRef;				//目标俯仰角，角度LSB（速度环出、低通+限幅后）
+ volatile int16_t BalRateRef;				//目标角速度，陀螺LSB（角度环输出）
+-static MyPID_t PidAng;						//角度环 PD 参数（数值在 main 里 MyPID_Init 填）
++static MyPID_t PidAng;						//角度环 P 参数（数值在 main 里 MyPID_Init 填）
+ 
+ /*---- 角速度环 PI（1ms，TIM1 中断里跑）：ωref - ω --> 电流指令 ----*/
+@@ -316,14 +316,13 @@
+ 	  电流环：Kp 0.7185 CCR/mA、Ki·Ts 0.0715 CCR/mA每拍，输出限幅 ±3600CCR（满占空比）
+ 	          参数沿用电平环实测值，本次架构调整不动它
+-	  角度环：Kp [陀螺LSB/角度LSB]、Kd [陀螺LSB/陀螺LSB]，无积分，输出限幅 ±BAL_RATE_MAX
++	  角度环：Kp [陀螺LSB/角度LSB]，无积分、无微分，输出限幅 ±BAL_RATE_MAX
+ 	  角速度环：Kp [mA/陀螺LSB]、Ki·Ts [mA/陀螺LSB每拍]，输出限幅 ±1200mA
+ 	  速度环：Kp [角度LSB/rpm]、Ki·Ts（Ti=2s，Ts=50ms），输出限幅 ±1456（±8°）
+ 	  ★ 除电流环外全部上电为 0，靠蓝牙发 [pid,名称,数值] 在线调，调好再看要不要固化
+-	  角度环把 Kd 存在 MyPID_t 的 KdQ 字段里，量纲是"陀螺LSB per 陀螺LSB"而不是
+-	  "Kd÷Ts"，所以 AngleLoop_Update 只借这个字段存数，不走 MyPID_Compute
++	  角度环已改为纯 P，只借 KpQ/QBits，MyPID_t 的 KdQ 字段不再使用（保持 0）
+ 	========================================================================*/
+ 	MyPID_Init(&PidCurL,  2943,  293, 0, 3600, 12);		//左轮电流环 PI（参数不变）
+ 	MyPID_Init(&PidCurR,  2943,  293, 0, 3600, 12);		//右轮电流环 PI（参数不变）
+-	MyPID_Init(&PidAng,   0,     0,   0, BAL_RATE_MAX, 12);	//角度环 PD，初始 akp=akd=0
++	MyPID_Init(&PidAng,   0,     0,   0, BAL_RATE_MAX, 12);	//角度环 P，初始 akp=0
+ 	MyPID_Init(&PidRate,  0,     0,   0, BAL_CUR_MAX,  12);	//角速度环 PI，初始 rkp=rki=0
+ 	MyPID_Init(&PidSpd,   0,     0,   0, BAL_THETA_MAX, 12);	//速度环 PI，初始 vkp=vki=0
+@@ -355,8 +354,8 @@
+ 			if (Serial_GetPidCmd(PidName, sizeof(PidName), &PidVal))
+ 			{
+-				/*蓝牙/串口都走这条：短名 akp/akd/rkp/rki/vkp/vki 直接用，
+-				  滑块式长名（参考工程的 BalKp/SpeedKp 之类）先映射成短名*/
++				/*蓝牙/串口都走这条：短名 akp/rkp/rki/vkp/vki 直接用，
++				  滑块式长名（参考工程的 BalKp/SpeedKp 之类）先映射成短名。
++				  角度环已改纯 P，"BalKd"/"akd" 不再映射——发过来会被忽略*/
+ 				if      (strcmp(PidName, "BalKp")   == 0)	{strcpy(PidName, "akp");}
+-				else if (strcmp(PidName, "BalKd")   == 0)	{strcpy(PidName, "akd");}
+ 				else if (strcmp(PidName, "RateKp")  == 0)	{strcpy(PidName, "rkp");}
+ 				else if (strcmp(PidName, "RateKi")  == 0)	{strcpy(PidName, "rki");}
+@@ -575,5 +574,5 @@
+ 		else if (MenuState == MENU_BAL)
+ 		{
+-			/*六个增益用 Q1000 显示，和蓝牙 [pid,名称,数值] 发出去的数字完全一致，
++			/*五个增益用 Q1000 显示，和蓝牙 [pid,名称,数值] 发出去的数字完全一致，
+ 			  看到多少就能原样发回去，不用心算换算。
+ 			  第一行左侧是状态，右侧是架构标记；Wr 是角度环给出的目标角速度（陀螺LSB）*/
+@@ -582,13 +581,13 @@
+ 			else				{OLED_Printf(0, 0, OLED_6X8, "STOP 4Loop");}
+ 
+-			OLED_Printf(0,  8, OLED_6X8, "aKp%5d aKd%5d",
+-			            Balance_GetGain(0, &PidAng, &PidRate, &PidSpd),
+-			            Balance_GetGain(1, &PidAng, &PidRate, &PidSpd));
++			/*角度环已改纯 P，只剩 akp 一个数，与下面两行错开排版*/
++			OLED_Printf(0,  8, OLED_6X8, "aKp%5d",
++			            Balance_GetGain(0, &PidAng, &PidRate, &PidSpd));
+ 			OLED_Printf(0, 16, OLED_6X8, "rKp%5d rKi%5d",
+-			            Balance_GetGain(2, &PidAng, &PidRate, &PidSpd),
+-			            Balance_GetGain(3, &PidAng, &PidRate, &PidSpd));
++			            Balance_GetGain(1, &PidAng, &PidRate, &PidSpd),
++			            Balance_GetGain(2, &PidAng, &PidRate, &PidSpd));
+ 			OLED_Printf(0, 24, OLED_6X8, "vKp%5d vKi%5d",
+-			            Balance_GetGain(4, &PidAng, &PidRate, &PidSpd),
+-			            Balance_GetGain(5, &PidAng, &PidRate, &PidSpd));
++			            Balance_GetGain(3, &PidAng, &PidRate, &PidSpd),
++			            Balance_GetGain(4, &PidAng, &PidRate, &PidSpd));
+ 
+ 			/*Th=实测融合角，T=速度环给出的目标俯仰角，单位0.1°*/
+@@ -754,5 +753,5 @@
+ 
+ 			/*直立环 1ms：四环里最内三段一次跑完
+-			  速度环指令低通 → 角度环 PD（θ→ωref）→ 角速度环 PI（ω→电流）
++			  速度环指令低通 → 角度环 P（θ→ωref）→ 角速度环 PI（ω→电流）
+ 			  角速度吃 Att_GyroRaw（就是 OLED 上的 GX），两路先乘 BAL_TH_SIGN 统一极性*/
+ 			{
+@@ -777,5 +776,5 @@
+ 
+ 						/*角度环：前倾过头（θ>θref）时给出负的目标角速度，即"往回转"*/
+-						BalRateRef  = AngleLoop_Update(BalThetaRef, BalTheta, gyro, &PidAng);
++						BalRateRef  = AngleLoop_Update(BalThetaRef, BalTheta, &PidAng);
+ 
+ 						/*角速度环：GX 比目标更负时输出正电流，把车轮往前送

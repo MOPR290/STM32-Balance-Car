@@ -1,0 +1,61 @@
+--- a/Hardware/Balance.h
++++ b/Hardware/Balance.h
+@@ -6,10 +6,11 @@
+ 
+ /*==============================================================================
+-  串级直立控制（四环）：速度环 PI → 角度环 PD → 角速度环 PI → 电流环 PI
++  串级直立控制（四环）：速度环 PI → 角度环 P → 角速度环 PI → 电流环 PI
+ 
+   环路与周期（由外到内，周期由慢到快）：
+       速度环   50ms：SpdRef(rpm) - SpdAct(rpm) --PI--> 目标俯仰角 θref
+                       θref 再经 1ms 一阶低通（τ=16ms）摊开成斜坡，限幅 ±8°
+-      角度环    1ms：θref - θ --PD--> 目标角速度 ωref（陀螺LSB，±BAL_RATE_MAX）
++      角度环    1ms：θref - θ --P---> 目标角速度 ωref（陀螺LSB，±BAL_RATE_MAX）
++                      角度环已取消 D 项：微分作用由内层角速度环（直接吃陀螺）承担
+       角速度环  1ms：ωref - ω --PI--> 电流指令（mA，±BAL_CUR_MAX）
+       电流环  20kHz：已有，参数不动，视为理想电流源
+@@ -81,9 +82,8 @@
+ 
+ /*---------------- 增益不在这里 ----------------
+-  六个数（akp/akd/rkp/rki/vkp/vki）与输出限幅全部作为 MyPID_t 的参数，
++  五个数（akp/rkp/rki/vkp/vki）与输出限幅全部作为 MyPID_t 的参数，
+   在 User/main.c 里用 MyPID_Init 填，上电全为 0，靠蓝牙串口在线调。
+-  本模块不持有任何增益，只按形参用 Pid->KpQ / KdQ / KiQ / QBits / OutMaxQ。
++  本模块不持有任何增益，只按形参用 Pid->KpQ / KiQ / QBits / OutMaxQ。
+       akp：角度环 P，陀螺LSB per 角度LSB
+-      akd：角度环 D，陀螺LSB per 陀螺LSB（保持 0 时退化为纯 P）
+       rkp：角速度环 P，mA per 陀螺LSB
+       rki：角速度环 I，mA per 陀螺LSB 每 1ms
+@@ -113,12 +113,12 @@
+ /*================== 每环一个 Update，输入输出全走形参 ==================*/
+ 
+-/* 角度环 PD，1ms 一拍： ωref = Kp·(ThetaRef-ThetaAct) - Kd·Gyro
++/* 角度环 P，1ms 一拍： ωref = Kp·(ThetaRef-ThetaAct)
+    返回目标角速度（陀螺LSB），已限幅 ±BAL_RATE_MAX。
+-   Gyro 传已减零偏、已乘极性的实测角速度（Att_GyroRaw）。
+-   Pid 只借 KpQ/KdQ/QBits 三个字段：本环无积分，KdQ 存的是
+-   "陀螺LSB per 陀螺LSB"而不是 MyPID 的 "Kd÷Ts"，所以不能改调 MyPID_Compute。
++   本环无 D：微分作用由内层角速度环承担（它直接吃陀螺，带宽更高），
++   角度环再挂 D 等于串两级微分，相位容易推过头。
++   Pid 只借 KpQ/QBits 两个字段，所以不能改调 MyPID_Compute。
+    P 项偏大时 err 最大约 ±8700 角度LSB（±40° 倒地判定内），
+    乘 KpQ 上限 122880 约 1.1e9，int32 不溢出 */
+-int16_t AngleLoop_Update(int16_t ThetaRef, int16_t ThetaAct, int16_t Gyro, MyPID_t *Pid);
++int16_t AngleLoop_Update(int16_t ThetaRef, int16_t ThetaAct, MyPID_t *Pid);
+ 
+ /* 角速度环 PI，1ms 一拍：返回电流指令 mA（已按 Pid->OutMaxQ 限幅）。
+@@ -137,11 +137,11 @@
+ int16_t SpeedLoop_PitchUpdate(int16_t SpdRef, int16_t SpdAct, MyPID_t *Pid);
+ 
+-/* 串口/蓝牙调参：Name 取 "akp"/"akd"/"rkp"/"rki"/"vkp"/"vki"，
++/* 串口/蓝牙调参：Name 取 "akp"/"rkp"/"rki"/"vkp"/"vki"，
+    ValQ1000 为物理值×1000。改增益不清积分，便于在线对比。
+-   返回 1=已生效，0=名称不认识 */
++   返回 1=已生效，0=名称不认识（"akd" 已随角度环改 P 一起取消） */
+ uint8_t Balance_SetGain(const char *Name, int32_t ValQ1000,
+                         MyPID_t *PidAng, MyPID_t *PidRate, MyPID_t *PidSpd);
+ 
+-/* 读回增益，Id：0=akp 1=akd 2=rkp 3=rki 4=vkp 5=vki，返回 Q1000 */
++/* 读回增益，Id：0=akp 1=rkp 2=rki 3=vkp 4=vki，返回 Q1000 */
+ int32_t Balance_GetGain(uint8_t Id, MyPID_t *PidAng, MyPID_t *PidRate, MyPID_t *PidSpd);
+ 

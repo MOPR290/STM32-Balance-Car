@@ -1,0 +1,102 @@
+--- Hardware/Attitude.c.bak_imu2k
++++ Hardware/Attitude.c
+@@ -6,9 +6,12 @@
+   俯仰角解算：加速度计 + 陀螺仪互补滤波（纯整数）
+ 
+-  数据流（每 1ms 一次）：
+-      LSM6DS3_ReadAxes()
+-            │  Acc[3] / Gyro[3]
++  数据流：
++      LSM6DS3_ReadAxes()          2kHz（500us 一拍）
++            │  Acc[3] / Gyro[3] 原始值
+             ▼
+-      Att_Update()
++      Att_FilterAxes()            2kHz，六轴各一阶低通 τ=0.7ms
++            │  Att_AccFlt[3] / Att_GyroFlt[3]
++            ▼
++      Att_Update()                1kHz（2kHz 中断里 2 分频，取最新滤波结果）
+             ├─ 减零偏、乘符号           → AccFwd / AccUp / GyroP
+             ├─ MyAtan2(AccFwd, AccUp)  → Att_Acc16      加速度计角
+@@ -31,4 +34,6 @@
+ volatile uint16_t Att_CalibCnt;		/* 校准进度 */
+ volatile int16_t Att_Offset[3];		/* 零偏：[0]前向加速度 [1]竖直加速度 [2]陀螺 */
++volatile int16_t Att_AccFlt[3];		/* 低通后的加速度三轴 */
++volatile int16_t Att_GyroFlt[3];	/* 低通后的陀螺三轴 */
+ 
+ /*---------------- 模块内部状态 ----------------*/
+@@ -37,4 +42,6 @@
+ static int32_t Att_CalSum[3];		/* 校准累加和 */
+ static uint16_t Att_CalCnt;			/* 校准已累加拍数 */
++static int32_t Att_LpfQ[6];			/* 六轴低通状态，Q6（放大64倍保精度） */
++static uint8_t Att_LpfInited;		/* 0=滤波器还没预置，首次用原始值起步 */
+ 
+ /**
+@@ -64,4 +71,68 @@
+ 	Att_CalSum[2] = 0;
+ 	Att_CalCnt = 0;
++
++	Att_AccFlt[0] = 0;
++	Att_AccFlt[1] = 0;
++	Att_AccFlt[2] = 0;
++	Att_GyroFlt[0] = 0;
++	Att_GyroFlt[1] = 0;
++	Att_GyroFlt[2] = 0;
++
++	Att_LpfQ[0] = 0;
++	Att_LpfQ[1] = 0;
++	Att_LpfQ[2] = 0;
++	Att_LpfQ[3] = 0;
++	Att_LpfQ[4] = 0;
++	Att_LpfQ[5] = 0;
++	Att_LpfInited = 0;
++}
++
++/**
++  * 函    数：单轴一阶低通，一拍
++  * 参    数：In    本拍输入（原始值）
++  * 参    数：Out   输出（滤波后）
++  * 参    数：State 该轴的状态量，Q6
++  * 返 回 值：无
++  * 说    明：y += (x - y)·α，α 用 107/256 代替，右移代替除法。
++  *           差值最大 2×32767×64 ≈ 4.2e6，乘 107 后约 4.5e8，int32 够用
++  */
++static void Att_LpfTick(const volatile int16_t *In, volatile int16_t *Out, int32_t *State)
++{
++	int32_t Diff = ((int32_t)(*In) << ATT_LPF_STATE_SHIFT) - *State;
++
++	*State += (Diff * ATT_LPF_ALPHA_NUM) >> 8;			//8 = log2(ATT_LPF_ALPHA_DEN)
++	*Out = (int16_t)(*State >> ATT_LPF_STATE_SHIFT);
++}
++
++/**
++  * 函    数：IMU 六轴一阶低通，2kHz 调用
++  * 参    数：Acc  加速度三轴原始值
++  * 参    数：Gyro 陀螺三轴原始值
++  * 返 回 值：无
++  * 说    明：时间常数 0.7ms，对应 α≈0.418。首次调用把状态预置成本拍原始值，
++  *           这样上电第一帧输出就等于原始值，没有从 0 爬升的过渡过程
++  */
++void Att_FilterAxes(const volatile int16_t *Acc, const volatile int16_t *Gyro)
++{
++	uint8_t i;
++
++	if (!Att_LpfInited)
++	{
++		for (i = 0; i < 3; i ++)
++		{
++			Att_LpfQ[i]     = (int32_t)Acc[i]  << ATT_LPF_STATE_SHIFT;
++			Att_LpfQ[i + 3] = (int32_t)Gyro[i] << ATT_LPF_STATE_SHIFT;
++			Att_AccFlt[i]   = Acc[i];
++			Att_GyroFlt[i]  = Gyro[i];
++		}
++		Att_LpfInited = 1;
++		return;
++	}
++
++	for (i = 0; i < 3; i ++)
++	{
++		Att_LpfTick(&Acc[i],  &Att_AccFlt[i],  &Att_LpfQ[i]);
++		Att_LpfTick(&Gyro[i], &Att_GyroFlt[i], &Att_LpfQ[i + 3]);
++	}
+ }
+ 

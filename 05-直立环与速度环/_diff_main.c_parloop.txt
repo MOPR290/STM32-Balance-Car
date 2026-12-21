@@ -1,0 +1,65 @@
+--- User/main.c.bak_parloop	2026-12-10 19:55:22.289171300 +0800
++++ User/main.c	2026-12-10 20:05:41.008434300 +0800
+@@ -346,7 +346,7 @@
+ 	MyPID_Init(&PidCurL,  2943,  293,  0,    3600, 12);			//左轮电流环 PI（参数不变）
+ 	MyPID_Init(&PidCurR,  2943,  293,  0,    3600, 12);			//右轮电流环 PI（参数不变）
+ 	MyPID_Init(&PidAng,   3219,  0,    0,    BAL_RATE_MAX,  12);	//角度环 P，akp=0.786
+-	MyPID_Init(&PidParaAng, 0,  0,    0,    BAL_RATE_MAX,  12);	//角度环 P，akp=0.786
++	MyPID_Init(&PidParaAng, 0,  0,    0,    BAL_CUR_MAX,  12);	//角度环 P，akp=0.786
+ 	MyPID_Init(&PidRate,  930,   20,   0,    BAL_CUR_MAX,   12);	//角速度环 PI，rkp=0.227 rki=0.005
+ 	MyPID_Init(&PidTurn,  8192,  205,  0,    BAL_TURN_CUR_MAX, 12);	//转向环 PI，tkp=2.000 tki=0.050（较整定值减半）
+ 	MyPID_Init(&PidSpd,   73728, 2048, 0,    BAL_SPD_OUT_MAX, 12);	//速度环 PI，vkp=18.000 vki=0.500，输出限幅 ±10°
+@@ -384,6 +384,8 @@
+ 				  滑块式长名（参考工程的 BalKp/TurnKp/SpeedKp 之类）先映射成短名。
+ 				  角度环已改纯 P，"BalKd"/"akd" 不再映射——发过来会被忽略*/
+ 				if      (strcmp(PidName, "BalKp")   == 0)	{strcpy(PidName, "akp");}
++				else if (strcmp(PidName, "PraKp")   == 0)	{strcpy(PidName, "prakp");}
++				else if (strcmp(PidName, "PraKd")   == 0)	{strcpy(PidName, "prakd");}
+ 				else if (strcmp(PidName, "RateKp")  == 0)	{strcpy(PidName, "rkp");}
+ 				else if (strcmp(PidName, "RateKi")  == 0)	{strcpy(PidName, "rki");}
+ 				else if (strcmp(PidName, "TurnKp")  == 0)	{strcpy(PidName, "tkp");}
+@@ -391,7 +393,7 @@
+ 				else if (strcmp(PidName, "SpeedKp") == 0)	{strcpy(PidName, "vkp");}
+ 				else if (strcmp(PidName, "SpeedKi") == 0)	{strcpy(PidName, "vki");}
+ 
+-				Balance_SetGain(PidName, PidVal, &PidAng, &PidRate, &PidTurn, &PidSpd);
++				Balance_SetGain(PidName, PidVal, &PidAng, &PidParaAng, &PidRate, &PidTurn, &PidSpd);
+ 			}
+ 		}
+ 		{
+@@ -503,6 +505,7 @@
+ 					{
+ 						Balance_SetEnable(1, &PidSpd, &PidTurn);	//启动：清速度/转向积分、清指令后闭环
+ 						MyPID_Reset(&PidRate);						//角速度环积分也要清，否则一使能就踢一脚
++						MyPID_Reset(&PidParaAng);
+ 					}
+ 				}
+ 				else if (KeyNum == 2)	//K2：目标速度 +10rpm
+@@ -652,12 +655,12 @@
+ //			            BalTurnCmd);
+ 
+ 			/*实测融合角，目标俯仰角，单位0.1°*/
+-			OLED_Printf(0, 8, OLED_6X8, "PitchTar%+05d Act%+05d",
++			OLED_Printf(0, 8, OLED_6X8, "Pitch%+05d Act%+05d",
+ 			            Att_ToDeg10(Att_Pitch16), Att_ToDeg10(BalThetaRef));
+ 
+ 			/*目标角速度（陀螺LSB，1LSB=8.75mdps），角速度环输出的电流指令*/
+-			OLED_Printf(0, 16, OLED_6X8, "OmegaTar%+05d Act%+05d", BalRateRef, BalCurCmd);
+-			OLED_Printf(0, 24, OLED_6X8, "SpdTar%+04d Act%+04d", SpdRefL, SpdActL);
++			OLED_Printf(0, 16, OLED_6X8, "Omega%+05d Act%+05d", BalRateRef, BalCurCmd);
++			OLED_Printf(0, 24, OLED_6X8, "Spd%+04d Act%+04d", SpdRefL, SpdActL);
+ 		}
+ 		else if (MenuState == MENU_ATT)
+ 		{
+@@ -839,7 +842,10 @@
+ 						/*角速度环：GX 比目标更负时输出正电流，把车轮往前送
+ 						  （本环对象是负增益，误差在函数里取了反）*/
+ 						BalCurCmd   = RateLoop_Update(BalRateRef, gyro, &PidRate);
+-                        BalCurCmd += ParallelAngleLoop_Update(BalRateRef, gyro, &PidRate);
++						BalCurCmd  += ParallelAngleLoop_Update(BalThetaRef, BalTheta, &PidParaAng);
++
++						if (BalCurCmd >  BAL_CUR_MAX)	{BalCurCmd =  BAL_CUR_MAX;}
++						if (BalCurCmd < -BAL_CUR_MAX)	{BalCurCmd = -BAL_CUR_MAX;}
+ 						/*转向环并联合成：直立环给"共模"电流（两轮同向，管前后平衡），
+ 						  转向环给"差模"电流（左加右减，管左右转向），互不干扰。
+ 						  合成后单独钳位：否则平衡大电流叠加转向大电流，

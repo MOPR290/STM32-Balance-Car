@@ -1,0 +1,34 @@
+--- Hardware/Balance.h.bak_mech	2026-12-11 11:18:18.748043600 +0800
++++ Hardware/Balance.h	2026-12-11 11:18:38.515127000 +0800
+@@ -12,6 +12,7 @@
+       速度环   50ms：SpdRef(rpm) - SpdAct(rpm) --PI--> 目标俯仰角 θref
+                       θref 再经 1ms 一阶低通（τ=16ms）摊开成斜坡
+       角度环    1ms：θref - θ --P---> 目标角速度 ωref（陀螺LSB，±BAL_RATE_MAX）
++                      θ 已扣机械中值 BAL_MECH_CENTER，物理直立处 θ=0
+                       角度环已取消 D 项：微分作用由内层角速度环（直接吃陀螺）承担
+       角速度环  1ms：ωref - ω --PI--> 电流指令（mA，±BAL_CUR_MAX）
+       电流环  20kHz：已有，参数不动，视为理想电流源
+@@ -75,6 +76,14 @@
+   翻一个不翻另一个，会让角度环的 P 和角速度环的输入打架。 */
+ #define BAL_TH_SIGN			(+1)
+ 
++/*---------------- 机械中值 ----------------
++  车体物理直立时，融合角并不读 0——IMU 贴装倾角、电池与电机的重心偏差都会
++  留下一个固定偏置。控制里把"实测角 − 机械中值"当误差，于是物理直立处误差
++  才是 0，车不会为了把读数拉回 0 而持续前倾或后仰。
++  3.4° × 182.044 LSB/° = 618.95 → 619，反算 619×0.0054932 = 3.4003°。
++  读数偏向反方向时把符号改成 -619 即可。 */
++#define BAL_MECH_CENTER		619			/* 机械中值 +3.4°（角度LSB，前倾为正） */
++
+ /*---------------- 限幅 ----------------
+   电流限幅作为 PID 的 OutMax 随增益一起在 User/main.c 里填，本模块只为
+   目标角速度单独留一个常量——它没有对应的 MyPID 字段，只在这里限 */
+@@ -123,7 +132,7 @@
+ /*---------------- 对外状态（ISR 写、主循环读） ----------------*/
+ extern volatile int16_t BalThetaRef;	/* 本拍目标俯仰角，角度LSB（低通+限幅后） */
+ extern volatile int16_t BalRateRef;		/* 本拍目标角速度，陀螺LSB（角度环输出） */
+-extern volatile int16_t BalTheta;		/* 本拍实测俯仰角，角度LSB（前倾为正） */
++extern volatile int16_t BalTheta;		/* 本拍实测俯仰角，角度LSB（前倾为正，已扣机械中值） */
+ extern volatile int16_t BalCurCmd;		/* 本拍电流指令，mA（角速度环输出） */
+ extern volatile int16_t BalTurnRef;		/* 目标差速，rpm（右摇杆，左-右） */
+ extern volatile int16_t BalTurnCmd;		/* 差动电流，mA（转向环输出，50ms刷新） */

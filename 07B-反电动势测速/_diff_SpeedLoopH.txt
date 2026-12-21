@@ -1,0 +1,11 @@
+--- ../06-位置环防位置漂移/Hardware/SpeedLoop.h	2026-12-11 11:23:11.709750000 +0800
++++ Hardware/SpeedLoop.h	2026-12-11 14:07:51.955110000 +0800
+@@ -8,7 +8,7 @@
+ #define SL_TS_MS			50
+ /*编码器增量换算输出轴rpm，Q12：60/(44×0.05×9.27666)×4096 = 2.93994×4096 = 12042*/
+ #define SL_ENC_TO_RPM_Q12	12042
+-#define MAX_SPEED_RPM   1000
++#define MAX_SPEED_RPM   400		/* 目标转速上限，直立页与速度页共用，摇杆满杆即此值 */
+ /*实测转速，输出轴rpm，50ms刷新一次*/
+ extern volatile int16_t SpdActL, SpdActR;
+ /*速度给定，输出轴rpm，两轮各自独立*/

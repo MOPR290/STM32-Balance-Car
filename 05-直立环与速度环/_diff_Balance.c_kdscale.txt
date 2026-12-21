@@ -1,0 +1,11 @@
+--- Hardware/Balance.c.bak_kdscale	2026-12-10 20:45:51.536315500 +0800
++++ Hardware/Balance.c	2026-12-10 20:45:55.897977800 +0800
+@@ -138,7 +138,7 @@
+ 	int32_t CtrlerOut;
+ 
+ 	CtrlerOut  = Pid->KpQ * ((int32_t)ThetaAct - (int32_t)ThetaRef);
+-	CtrlerOut += Pid->KdQ * (int32_t)RateAct;
++	CtrlerOut += Pid->KdQ * (int32_t)RateAct / 628;	//628 = 5.493°/s(角度LSB每1ms) ÷ 0.00875°/s(陀螺LSB)，把GX折回角度LSB量纲
+ 	CtrlerOut >>= Pid->QBits; //QBits表示二进制数的小数点往右移动(Bits)位
+ 
+ 	if (CtrlerOut >  CL_REF_MAX)	{CtrlerOut =  CL_REF_MAX;}

@@ -1,0 +1,28 @@
+--- User/main.c.bak_rspd	2026-12-11 12:06:34.566705200 +0800
++++ User/main.c	2026-12-11 12:07:50.941595800 +0800
+@@ -361,7 +361,7 @@
+ 	========================================================================*/
+ 	MyPID_Init(&PidCurL,  2844,  157,  0,    3600, 12);			//左轮电流环 PI，PM=90°（Kp=2.430 Ki=2686）
+ 	MyPID_Init(&PidCurR,  2844,  157,  0,    3600, 12);			//右轮电流环 PI，PM=90°（Kp=2.430 Ki=2686）
+-	MyPID_Init(&PidAng,   6000,  0,    0,    BAL_RATE_MAX,  12);	//角度环 PD，akp=0.786
++	MyPID_Init(&PidAng,   3219,  0,    0,    BAL_RATE_MAX,  12);	//角度环 PD，akp=0.786
+ 	MyPID_Init(&PidParaAng, 410, 400,  0,  BAL_CUR_MAX,  12);	//并联角度环 PD，prakp=0.100 prakd=0.789
+ 	MyPID_Init(&PidRate,  983,   12,   0,    BAL_CUR_MAX,   12);	//角速度环 PI，rkp=0.240 rki=0.003
+ 	MyPID_Init(&PidTurn,  4096,  4000,  0,    BAL_TURN_CUR_MAX, 12);	//转向环 PI，tkp=2.000 tki=0.050（较整定值减半）
+@@ -946,8 +946,16 @@
+ 				{
+ 					int16_t spdRefAvg = (int16_t)(((int32_t)SpdRefL + SpdRefR) / 2);
+ 					int16_t spdActAvg = (int16_t)(((int32_t)SpdActL + SpdActR) / 2);
++					int16_t spdGyro   = (int16_t)((int32_t)BAL_TH_SIGN * (int32_t)Att_GyroRaw);
+ 					int32_t leanSum;
+ 
++					/*轮速修正：IMU 距轮轴 8.4cm，车体俯仰时 IMU 的切向速度 ω·r
++					  会算进轮速，真实车速 = 编码器轮速 + ω·r。
++					  前倾为正时 ω>0，修正量为正，直接相加；
++					  修正后的值与位置误差共用，位移积分也按真实车速走*/
++					spdActAvg = (int16_t)((int32_t)spdActAvg +
++					                      (((int32_t)spdGyro * BAL_SPD_OMEGA_R_Q16) >> 16));
++
+ 					/*位置误差：直接累加"目标位移-实际位移"的增量，不做双累加器
+ 					  1rpm 在 50ms 内走 π×65mm/60×0.05 = 170.17µm，Q10 定标*/
+ 					PosErr_um += ((int32_t)(spdRefAvg - spdActAvg) * POS_UM_PER_RPM_Q10) >> 10;

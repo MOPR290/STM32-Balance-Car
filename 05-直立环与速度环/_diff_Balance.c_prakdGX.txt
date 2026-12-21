@@ -1,0 +1,29 @@
+--- Hardware/Balance.c.bak_prakdGX	2026-12-10 20:39:53.015976600 +0800
++++ Hardware/Balance.c	2026-12-10 20:39:59.161739000 +0800
+@@ -133,24 +133,12 @@
+ 	return (int16_t)u;
+ }
+ 
+-int16_t ParallelAngleLoop_Update(int16_t ThetaRef, int16_t ThetaAct, MyPID_t *Pid)
++int16_t ParallelAngleLoop_Update(int16_t ThetaRef, int16_t ThetaAct, int16_t RateAct, MyPID_t *Pid)
+ {
+ 	int32_t CtrlerOut;
+-	int32_t D = 0;
+ 
+ 	CtrlerOut  = Pid->KpQ * ((int32_t)ThetaAct - (int32_t)ThetaRef);
+-
+-	if (Pid->FirstRun)
+-	{
+-		Pid->FirstRun = 0;
+-	}
+-	else
+-	{
+-		D = ((int32_t)ThetaAct - Pid->LastAct) * Pid->KdQ;
+-	}
+-	Pid->LastAct = ThetaAct;
+-
+-	CtrlerOut += D;
++	CtrlerOut += Pid->KdQ * (int32_t)RateAct;
+ 	CtrlerOut >>= Pid->QBits; //QBits表示二进制数的小数点往右移动(Bits)位
+ 
+ 	if (CtrlerOut >  CL_REF_MAX)	{CtrlerOut =  CL_REF_MAX;}

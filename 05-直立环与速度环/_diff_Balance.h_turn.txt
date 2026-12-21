@@ -1,0 +1,100 @@
+--- a/Hardware/Balance.h
++++ b/Hardware/Balance.h
+@@ -7,4 +7,5 @@
+ /*==============================================================================
+   串级直立控制（四环）：速度环 PI → 角度环 P → 角速度环 PI → 电流环 PI
++  另加一条并行支路：转向环 PI（差速），输出叠加到两轮电流指令的差上
+ 
+   环路与周期（由外到内，周期由慢到快）：
+@@ -15,4 +16,8 @@
+       角速度环  1ms：ωref - ω --PI--> 电流指令（mA，±BAL_CUR_MAX）
+       电流环  20kHz：已有，参数不动，视为理想电流源
++
++      转向环   50ms：TurnRef - (SpdActL - SpdActR) --PI--> 差动电流 ΔI
++                      与直立环并联合成：CurRefL = I + ΔI，CurRefR = I - ΔI
++                      不串进直立环——转向只改两轮电流的差，不改总推力
+ 
+   对象模型（04-系统建模，l=60mm、η=0.6）：
+@@ -26,4 +31,8 @@
+       电流  ：为正时产生让车轮向前旋转的驱动力
+       于是 Θ/I 那个负号表现为：电流为正 → 车轮前推 → 车体后仰 → GX 变小
++      差速  ：SpdActL - SpdActR（左轮转速减右轮），左快右慢为正
++      转向  ：右摇杆向右为正 → 目标差速为正 → 左轮快、右轮慢 → 车向右转
++              差动电流 ΔI 加在左轮、减在右轮，所以 ΔI 为正时差速变大，转向环
++              的对象是正增益，误差按常规取 (目标 - 实测) 即可，与角速度环相反
+ 
+   符号链（目标俯仰角 0、车体前倾 θ>0 时）：
+@@ -76,4 +85,15 @@
+ #define BAL_SPD_MAX			300			/* 目标转速限幅 ±300rpm */
+ 
++/*---------------- 转向环 ----------------
++  参考工程（00-平衡车测试程序）的做法：TurnPID.Target = RH/100×SpeedLevel，
++  Actual = 左轮转速 - 右轮转速，输出直接当"差分PWM"加到两轮上。
++  本项目把差分PWM换成差分电流：输出 ΔI 后 CurRefL = I+ΔI、CurRefR = I-ΔI，
++  仍由 20kHz 电流环跟踪，所以转向的带宽和精度都跟着电流环走。 */
++#define BAL_TURN_SPD_MAX	150			/* 满杆差速目标 ±150rpm（左-右，
++									   即两轮各偏 ±75rpm），摇杆±100 线性映射 */
++#define BAL_TURN_CUR_MAX	600			/* 差动电流限幅 ±600mA。
++									   取半个 CL_REF_MAX：两轮合成后再钳到
++									   ±CL_REF_MAX，保证单轮不超电流上限 */
++
+ /*---------------- 目标俯仰角低通 ----------------
+   速度环 50ms 才更新一次，若直接送给 1ms 的角度环，倾角指令就是 50ms 一跳的台阶。
+@@ -83,11 +103,12 @@
+ 
+ /*---------------- 增益不在这里 ----------------
+-  五个数（akp/rkp/rki/vkp/vki）与输出限幅全部作为 MyPID_t 的参数，
+-  在 User/main.c 里用 MyPID_Init 填；五个数已全部固化为整定值，
+-  随时可用蓝牙发 [pid,名称,数值] 在线改。
++  七个数（akp/rkp/rki/tkp/tki/vkp/vki）与输出限幅全部作为 MyPID_t 的参数，
++  在 User/main.c 里用 MyPID_Init 填；随时可用蓝牙发 [pid,名称,数值] 在线改。
+   本模块不持有任何增益，只按形参用 Pid->KpQ / KiQ / QBits / OutMaxQ。
+       akp：角度环 P，陀螺LSB per 角度LSB
+       rkp：角速度环 P，mA per 陀螺LSB
+       rki：角速度环 I，mA per 陀螺LSB 每 1ms
++      tkp：转向环 P，mA per rpm（差速误差）
++      tki：转向环 I，mA per rpm 每 50ms
+       vkp：速度环 P，角度LSB per rpm
+       vki：速度环 I，角度LSB per rpm 每 50ms
+@@ -103,4 +124,6 @@
+ extern volatile int16_t BalTheta;		/* 本拍实测俯仰角，角度LSB（前倾为正） */
+ extern volatile int16_t BalCurCmd;		/* 本拍电流指令，mA（角速度环输出） */
++extern volatile int16_t BalTurnRef;		/* 目标差速，rpm（右摇杆，左-右） */
++extern volatile int16_t BalTurnCmd;		/* 差动电流，mA（转向环输出，50ms刷新） */
+ extern volatile uint8_t BalEn;			/* 1=直立环运行 */
+ extern volatile uint8_t BalFall;		/* 1=曾因倾角过大自动停机 */
+@@ -110,6 +133,7 @@
+ 
+ /* 使能/停止。停止时把电流指令与 CCR 一起清零（短路制动）
+-   PidSpd 用来在 0->1 的瞬间清积分，传调用方持有的实例 */
+-void Balance_SetEnable(uint8_t En, MyPID_t *PidSpd);
++   PidSpd 用来在 0->1 的瞬间清速度环积分，PidTurn 清转向环积分，
++   传调用方持有的实例 */
++void Balance_SetEnable(uint8_t En, MyPID_t *PidSpd, MyPID_t *PidTurn);
+ 
+ /*================== 每环一个 Update，输入输出全走形参 ==================*/
+@@ -139,12 +163,20 @@
+ int16_t SpeedLoop_PitchUpdate(int16_t SpdRef, int16_t SpdAct, MyPID_t *Pid);
+ 
+-/* 串口/蓝牙调参：Name 取 "akp"/"rkp"/"rki"/"vkp"/"vki"，
++/* 转向环 PI，50ms 一拍：返回差动电流 ΔI（mA，已按 Pid->OutMaxQ 限幅）。
++   DifRef 目标差速 rpm（右摇杆，左-右），DifAct 实测差速 = SpdActL - SpdActR。
++   误差取 (目标 - 实测)：ΔI 为正时左轮多加、右轮少加，差速随之变大，
++   对象是正增益，与角速度环相反，所以直接交给 MyPID_Compute 即可 */
++int16_t TurnLoop_Update(int16_t DifRef, int16_t DifAct, MyPID_t *Pid);
++
++/* 串口/蓝牙调参：Name 取 "akp"/"rkp"/"rki"/"tkp"/"tki"/"vkp"/"vki"，
+    ValQ1000 为物理值×1000。改增益不清积分，便于在线对比。
+    返回 1=已生效，0=名称不认识（"akd" 已随角度环改 P 一起取消） */
+ uint8_t Balance_SetGain(const char *Name, int32_t ValQ1000,
+-                        MyPID_t *PidAng, MyPID_t *PidRate, MyPID_t *PidSpd);
++                        MyPID_t *PidAng, MyPID_t *PidRate,
++                        MyPID_t *PidTurn, MyPID_t *PidSpd);
+ 
+-/* 读回增益，Id：0=akp 1=rkp 2=rki 3=vkp 4=vki，返回 Q1000 */
+-int32_t Balance_GetGain(uint8_t Id, MyPID_t *PidAng, MyPID_t *PidRate, MyPID_t *PidSpd);
++/* 读回增益，Id：0=akp 1=rkp 2=rki 3=tkp 4=tki 5=vkp 6=vki，返回 Q1000 */
++int32_t Balance_GetGain(uint8_t Id, MyPID_t *PidAng, MyPID_t *PidRate,
++                        MyPID_t *PidTurn, MyPID_t *PidSpd);
+ 
+ #endif
