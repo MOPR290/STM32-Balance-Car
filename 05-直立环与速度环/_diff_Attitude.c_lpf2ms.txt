@@ -1,0 +1,31 @@
+--- Hardware/Attitude.c.bak_lpf2ms	2026-12-10 20:47:10.706042900 +0800
++++ Hardware/Attitude.c	2026-12-10 20:47:27.582088500 +0800
+@@ -9,7 +9,7 @@
+       LSM6DS3_ReadAxes()          2kHz（500us 一拍）
+             │  Acc[3] / Gyro[3] 原始值
+             ▼
+-      Att_FilterAxes()            2kHz，六轴各一阶低通 τ=0.7ms
++      Att_FilterAxes()            2kHz，六轴各一阶低通 τ=2ms
+             │  Att_AccFlt[3] / Att_GyroFlt[3]
+             ▼
+       Att_Update()                1kHz（2kHz 中断里 2 分频，取最新滤波结果）
+@@ -93,8 +93,8 @@
+   * 参    数：Out   输出（滤波后）
+   * 参    数：State 该轴的状态量，Q6
+   * 返 回 值：无
+-  * 说    明：y += (x - y)·α，α 用 107/256 代替，右移代替除法。
+-  *           差值最大 2×32767×64 ≈ 4.2e6，乘 107 后约 4.5e8，int32 够用
++  * 说    明：y += (x - y)·α，α 用 51/256 代替，右移代替除法。
++  *           差值最大 2×32767×64 ≈ 4.2e6，乘 51 后约 2.1e8，int32 够用
+   */
+ static void Att_LpfTick(const volatile int16_t *In, volatile int16_t *Out, int32_t *State)
+ {
+@@ -109,7 +109,7 @@
+   * 参    数：Acc  加速度三轴原始值
+   * 参    数：Gyro 陀螺三轴原始值
+   * 返 回 值：无
+-  * 说    明：时间常数 0.7ms，对应 α≈0.418。首次调用把状态预置成本拍原始值，
++  * 说    明：时间常数 2ms，对应 α≈0.199。首次调用把状态预置成本拍原始值，
+   *           这样上电第一帧输出就等于原始值，没有从 0 爬升的过渡过程
+   */
+ void Att_FilterAxes(const volatile int16_t *Acc, const volatile int16_t *Gyro)

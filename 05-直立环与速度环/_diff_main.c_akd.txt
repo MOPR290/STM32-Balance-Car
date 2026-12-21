@@ -1,0 +1,30 @@
+--- User/main.c.bak_akd	2026-12-11 11:05:10.374168100 +0800
++++ User/main.c	2026-12-11 11:06:42.604532200 +0800
+@@ -383,9 +383,8 @@
+ 			int32_t PidVal;
+ 			if (Serial_GetPidCmd(PidName, sizeof(PidName), &PidVal))
+ 			{
+-				/*蓝牙/串口都走这条：短名 akp/rkp/rki/tkp/tki/vkp/vki 直接用，
+-				  滑块式长名（参考工程的 BalKp/TurnKp/SpeedKp 之类）先映射成短名。
+-				  角度环已改纯 P，"BalKd"/"akd" 不再映射——发过来会被忽略*/
++				/*蓝牙/串口都走这条：短名 akp/akd/rkp/rki/tkp/tki/vkp/vki 直接用，
++				  滑块式长名（参考工程的 BalKp/TurnKp/SpeedKp 之类）先映射成短名*/
+ //				if      (strcmp(PidName, "BalKp")   == 0)	{strcpy(PidName, "akp");}
+ //				else if (strcmp(PidName, "PraKp")   == 0)	{strcpy(PidName, "prakp");}
+ //				else if (strcmp(PidName, "PraKd")   == 0)	{strcpy(PidName, "prakd");}
+@@ -396,6 +395,7 @@
+ //				else if (strcmp(PidName, "SpeedKp") == 0)	{strcpy(PidName, "vkp");}
+ //				else if (strcmp(PidName, "SpeedKi") == 0)	{strcpy(PidName, "vki");}
+                 if      (strcmp(PidName, "RateKd")   == 0)	{strcpy(PidName, "rkd");}
++                else if (strcmp(PidName, "BalKd")    == 0)	{strcpy(PidName, "akd");}
+ 				Balance_SetGain(PidName, PidVal, &PidAng, &PidParaAng, &PidRate, &PidTurn, &PidSpd);
+ 			}
+ 		}
+@@ -509,6 +509,7 @@
+ 						Balance_SetEnable(1, &PidSpd, &PidTurn);	//启动：清速度/转向积分、清指令后闭环
+ 						MyPID_Reset(&PidRate);						//角速度环积分也要清，否则一使能就踢一脚
+ 						MyPID_Reset(&PidParaAng);
++						MyPID_Reset(&PidAng);
+ 					}
+ 				}
+ 				else if (KeyNum == 2)	//K2：目标速度 +10rpm

@@ -1,0 +1,35 @@
+# Keil / ARMCC 编译与调试产物（可由工程重新生成）
+*.o
+*.d
+*.crf
+*.axf
+*.htm
+*.lnp
+*.dep
+*.lst
+*.map
+*.iex
+*.plg
+*.tra
+*.fed
+*.uvguix.*
+*.uvoptx
+*.36071
+*.Admin
+Objects/
+Listings/
+DebugConfig/
+
+# Python
+__pycache__/
+*.pyc
+
+# 本地临时 / 备份
+*.bak
+*.bak_*
+_bak_*/
+*.log
+
+# 工具/个人目录
+.workbuddy/
+.slidep/

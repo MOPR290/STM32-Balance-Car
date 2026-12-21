@@ -1,0 +1,24 @@
+--- User/main.c.bak_spd400	2026-12-10 22:09:40.142815800 +0800
++++ User/main.c	2026-12-10 22:09:47.280896100 +0800
+@@ -369,7 +369,7 @@
+ 		  "100\r\n" 就是目标100rpm，分辨率1rpm、无死区、不乘9
+ 		格式一（后查，兼容手机App）：[joystick,LH,LV,RH,RV]，LV/RH是±100百分比
+ 		直立页例外：摇杆只改目标速度与转向，**不切界面**——一切界面 BalEn 就被清零，
+-		          车会直接拍地。LV 满量程映射到 ±BAL_SPD_MAX（±1000rpm），
++		          车会直接拍地。LV 满量程映射到 ±BAL_SPD_MAX（±400rpm），
+ 		          RH 满量程映射到 ±BAL_TURN_SPD_MAX（±150rpm 差速）。
+ 		其余界面收到指令仍会切进速度界面并使能速度环；
+ 		注意这会打断正在进行的零点校准，校准期间别连上位机*/
+@@ -418,9 +418,9 @@
+ 				if (MenuState == MENU_BAL)
+ 				{
+ 					/*直立模式：摇杆直接当目标速度，不切界面。
+-					  Serial_GetJoystick 已按 ±100→±MAX_SPEED_RPM(1000) 换算过，
+-					  这里再按比例缩到 ±BAL_SPD_MAX(1000)——两者现在相等，比例是 1，
+-					  保留这个式子是为了以后单独改某一侧时不用再想起这里。
++					  Serial_GetJoystick 已按 ±100→±MAX_SPEED_RPM(500) 换算过，
++					  这里再按比例缩到 ±BAL_SPD_MAX(400)——两侧上限不同（速度页 500、
++					  直立页 400），比例 0.8，保留这个式子是为了以后单独改某一侧时不用再想起这里。
+ 					  死区已在 Serial_GetJoystick 里做过（JOY_DEADZONE），这里不重复*/
+ 					CmdSpd = (int16_t)((int32_t)CmdSpd * BAL_SPD_MAX / MAX_SPEED_RPM);
+ 					SpdRefL = CmdSpd;

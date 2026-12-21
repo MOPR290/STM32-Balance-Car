@@ -1,0 +1,49 @@
+--- Hardware/Balance.c.bak_parloop	2026-12-10 19:55:22.486227200 +0800
++++ Hardware/Balance.c	2026-12-10 20:05:29.338443300 +0800
+@@ -136,8 +136,21 @@
+ int16_t ParallelAngleLoop_Update(int16_t ThetaRef, int16_t ThetaAct, MyPID_t *Pid)
+ {
+ 	int32_t CtrlerOut;
++	int32_t D = 0;
+ 
+-	CtrlerOut  = Pid->KpQ * ((int32_t)ThetaRef - (int32_t)ThetaAct);
++	CtrlerOut  = Pid->KpQ * ((int32_t)ThetaAct - (int32_t)ThetaRef);
++
++	if (Pid->FirstRun)
++	{
++		Pid->FirstRun = 0;
++	}
++	else
++	{
++		D = ((int32_t)ThetaAct - Pid->LastAct) * Pid->KdQ;
++	}
++	Pid->LastAct = ThetaAct;
++
++	CtrlerOut += D;
+ 	CtrlerOut >>= Pid->QBits; //QBits表示二进制数的小数点往右移动(Bits)位
+ 
+ 	if (CtrlerOut >  CL_REF_MAX)	{CtrlerOut =  CL_REF_MAX;}
+@@ -240,10 +253,14 @@
+ 	{
+ 		PidAng->KpQ = q;
+ 	}
+-	if (strcmp(Name, "prakp") == 0)
++	else if (strcmp(Name, "prakp") == 0)
+ 	{
+ 		PidParaAng->KpQ = q;
+ 	}
++	else if (strcmp(Name, "prakd") == 0)
++	{
++		PidParaAng->KdQ = q;
++	}
+ 	else if (strcmp(Name, "rkp") == 0)
+ 	{
+ 		MyPID_SetGain(PidRate, q, PidRate->KiQ, 0);
+@@ -296,6 +313,7 @@
+ 		case 4:		return (PidTurn->KpQ * 1000 + 2048) >> 12;
+ 		case 5:		return (PidTurn->KiQ * 1000 + 2048) >> 12;
+ 		case 6:		return (PidSpd->KpQ  * 1000 + 2048) >> 12;
++		case 8:		return (PidParaAng->KdQ * 1000 + 2048) >> 12;
+ 		default:	return (PidSpd->KiQ  * 1000 + 2048) >> 12;
+ 	}
+ }

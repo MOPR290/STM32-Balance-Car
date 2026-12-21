@@ -1,0 +1,151 @@
+--- Hardware/Balance.c.bak_rkd	2026-12-10 22:34:24.736328800 +0800
++++ Hardware/Balance.c	2026-12-10 22:43:52.748103600 +0800
+@@ -147,20 +147,40 @@
+ 	return (int16_t)CtrlerOut;
+ }
+ /**
+-  * 函    数：角速度环 PI，1ms 一拍
++  * 函    数：角速度环 PID，1ms 一拍
+   * 参    数：RateRef 目标角速度，陀螺LSB（角度环输出）
+   * 参    数：RateAct 实测角速度，陀螺LSB（Att_GyroRaw，即 OLED 的 GX）
+-  * 参    数：Pid     PI 参数，调用方持有（main 里 MyPID_Init 填好）
+-  * 返 回 值：电流指令，mA，已按 Pid->OutMaxQ 限幅
++  * 参    数：Pid     PID 参数，调用方持有（main 里 MyPID_Init 填好）
++  * 返 回 值：电流指令，mA，已限幅 ±BAL_CUR_MAX
+   * 说    明：本环对象是负增益（电流>0 → 车轮前推 → 车体后仰 → GX 变小），
+   *           所以误差取 (实测-目标) 才是负反馈。
+   *           实现上把 Ref/Act 对调后交给 MyPID_Compute：它的 E = Ref-Act
+   *           正好等于 (RateAct-RateRef)，积分、限幅、抗饱和全部复用。
+-  *           ★ 对调之后它的 D 项是在对"目标"微分，所以本环 KdQ 必须保持 0。
++  *           对调之后它的 D 项变成对"目标"微分，而目标是角度环输出、不是要阻尼的
++  *           实测角速度，所以调用前把 KdQ 临时置 0 屏蔽掉，改由本函数对 RateAct
++  *           自己做一拍差分，符号取正：GX 增大（车往前倒得更快）→ 给正电流
++  *           → 车轮前推 → GX 变小，与 P/I 两项的负反馈方向一致。
+   */
+ int16_t RateLoop_Update(int16_t RateRef, int16_t RateAct, MyPID_t *Pid)
+ {
+-	return (int16_t)MyPID_Compute(Pid, RateAct, RateRef);
++	static int32_t LastAct;				//上一拍的实测角速度，本环只有这一个实例
++	static uint8_t Started;				//上电首拍还没有历史值可比，不出微分
++	uint8_t First = Pid->FirstRun;		//必须在 MyPID_Compute 之前读，它会把标志清掉
++	int32_t KdQ = Pid->KdQ;
++	int32_t u;
++
++	Pid->KdQ = 0;						//对调后 D 会打在目标上，先屏蔽，改由下面自己对实测求差分
++	u = MyPID_Compute(Pid, RateAct, RateRef);
++	Pid->KdQ = KdQ;
++
++	if (First || !Started)	{Started = 1;}
++	else					{u += (((int32_t)RateAct - LastAct) * KdQ) >> Pid->QBits;}
++	LastAct = RateAct;
++
++	if (u >  BAL_CUR_MAX)	{u =  BAL_CUR_MAX;}
++	if (u < -BAL_CUR_MAX)	{u = -BAL_CUR_MAX;}
++
++	return (int16_t)u;
+ }
+ 
+ /**
+@@ -215,15 +235,17 @@
+ 
+ /**
+   * 函    数：串口/蓝牙在线改增益
+-  * 参    数：Name      "akp"/"rkp"/"rki"/"tkp"/"tki"/"vkp"/"vki"
++  * 参    数：Name      "akp"/"prakp"/"prakd"/"rkp"/"rki"/"rkd"/"tkp"/"tki"/"vkp"/"vki"
+   * 参    数：ValQ1000 物理值×1000（与 OLED 显示的数是同一个）
+-  * 参    数：PidAng    角度环参数，akp 落在它的 KpQ
+-  * 参    数：PidRate   角速度环参数，rkp/rki 走 MyPID_SetGain
+-  * 参    数：PidTurn   转向环参数，tkp/tki 走 MyPID_SetGain
+-  * 参    数：PidSpd    速度环参数，vkp/vki 走 MyPID_SetGain
++  * 参    数：PidAng    角度环参数，akp 落在 KpQ
++  * 参    数：PidParaAng 并联角度环参数，prakp/prakd 落在 KpQ/KdQ
++  * 参    数：PidRate   角速度环参数，rkp/rki/rkd 落在 KpQ/KiQ/KdQ
++  * 参    数：PidTurn   转向环参数，tkp/tki 落在 KpQ/KiQ
++  * 参    数：PidSpd    速度环参数，vkp/vki 落在 KpQ/KiQ
+   * 返 回 值：1=已生效，0=名称不认识
+-  * 说    明：Q1000 → Q12 用乘 4096 除 1000，纯整数；
+-  *           先做范围钳位，防止手误把 1e9 打进来导致乘法溢出
++  * 说    明：结构体存的是 Q12，上位机发的是 Q1000，所以先算一次 q = Q1000×4096/1000；
++  *           后面每个名字只是把同一个 q 装进自己那一个字段，不碰其他字段，
++  *           所以调 rkp 不会把 KdQ 清掉。先做范围钳位，防止手误发 1e9 导致乘法溢出。
+   *           角度环已改为纯 P，原来的 "akd" 不再接受（上位机若还发 akd，
+   *           返回 0 被忽略，不影响其他参数）
+   */
+@@ -235,7 +257,7 @@
+ 
+ 	if (ValQ1000 >  BAL_GAIN_Q1000_MAX)	{ValQ1000 =  BAL_GAIN_Q1000_MAX;}
+ 	if (ValQ1000 < -BAL_GAIN_Q1000_MAX)	{ValQ1000 = -BAL_GAIN_Q1000_MAX;}
+-	q = ValQ1000 * 4096 / 1000;
++	q = ValQ1000 * 4096 / 1000;			//Q1000 换算成结构体用的 Q12，下面哪个名字就装进哪个字段
+ 
+ 	if (strcmp(Name, "akp") == 0)
+ 	{
+@@ -251,31 +273,31 @@
+ 	}
+ 	else if (strcmp(Name, "rkp") == 0)
+ 	{
+-		MyPID_SetGain(PidRate, q, PidRate->KiQ, 0);
++		PidRate->KpQ = q;
+ 	}
+ 	else if (strcmp(Name, "rki") == 0)
+ 	{
+-		MyPID_SetGain(PidRate, PidRate->KpQ, q, 0);
++		PidRate->KiQ = q;
+ 	}
+ 	else if (strcmp(Name, "rkd") == 0)
+ 	{
+-		MyPID_SetGain(PidRate, PidRate->KdQ, q, 0);
++		PidRate->KdQ = q;
+ 	}
+ 	else if (strcmp(Name, "tkp") == 0)
+ 	{
+-		MyPID_SetGain(PidTurn, q, PidTurn->KiQ, 0);
++		PidTurn->KpQ = q;
+ 	}
+ 	else if (strcmp(Name, "tki") == 0)
+ 	{
+-		MyPID_SetGain(PidTurn, PidTurn->KpQ, q, 0);
++		PidTurn->KiQ = q;
+ 	}
+ 	else if (strcmp(Name, "vkp") == 0)
+ 	{
+-		MyPID_SetGain(PidSpd, q, PidSpd->KiQ, 0);
++		PidSpd->KpQ = q;
+ 	}
+ 	else if (strcmp(Name, "vki") == 0)
+ 	{
+-		MyPID_SetGain(PidSpd, PidSpd->KpQ, q, 0);
++		PidSpd->KiQ = q;
+ 	}
+ 	else
+ 	{
+@@ -283,29 +305,3 @@
+ 	}
+ 	return 1;
+ }
+-
+-/**
+-  * 函    数：读回增益
+-  * 参    数：Id 0=akp 1=rkp 2=rki 3=tkp 4=tki 5=vkp 6=vki
+-  * 参    数：PidAng / PidRate / PidTurn / PidSpd 与 Balance_SetGain 同一组实例
+-  * 返 回 值：Q1000 值
+-  * 说    明：Q12→Q1000 加 2048（半个 4096）做四舍五入。
+-  *           截断会系统性地偏小：Q12 819 本意是 0.200，截断显示 199，
+-  *           固化参数后屏幕上看到的数与当初发的数对不上，会误以为写错了。
+-  */
+-int32_t Balance_GetGain(uint8_t Id, MyPID_t *PidAng, MyPID_t *PidParaAng, MyPID_t *PidRate,
+-                        MyPID_t *PidTurn, MyPID_t *PidSpd)
+-{
+-	switch (Id)
+-	{
+-		case 0:		return (PidAng->KpQ  * 1000 + 2048) >> 12;
+-		case 1:		return (PidParaAng->KpQ * 1000 + 2048) >> 12;
+-		case 2:		return (PidRate->KpQ * 1000 + 2048) >> 12;
+-		case 3:		return (PidRate->KiQ * 1000 + 2048) >> 12;
+-		case 4:		return (PidTurn->KpQ * 1000 + 2048) >> 12;
+-		case 5:		return (PidTurn->KiQ * 1000 + 2048) >> 12;
+-		case 6:		return (PidSpd->KpQ  * 1000 + 2048) >> 12;
+-		case 8:		return (PidParaAng->KdQ * 1000 + 2048) >> 12;
+-		default:	return (PidSpd->KiQ  * 1000 + 2048) >> 12;
+-	}
+-}

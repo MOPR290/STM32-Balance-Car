@@ -1,0 +1,132 @@
+--- a/Hardware/Balance.c
++++ b/Hardware/Balance.c
+@@ -16,4 +16,8 @@
+       20kHz：电流环跟踪 CurRef，当它是理想电流源
+ 
++      50ms：TurnRef - (SpdActL - SpdActR) --PI--> ΔI（±BAL_TURN_CUR_MAX）
++      1ms ：CurRefL = CurRef + ΔI，CurRefR = CurRef - ΔI，合成后钳到 ±CL_REF_MAX
++            转向环与直立环并联：只改两轮电流的"差"，不改"和"（总推力）
++
+   二、为什么速度环输出是"角度"而不是"电流"
+       平衡车的行进靠"往哪边倒"实现：想往前走就先把重心前倾，车为了不倒
+@@ -42,5 +46,5 @@
+ /*增益不在这里：四个 MyPID_t 由 main 持有并填好数值，本文件只按形参用*/
+ 
+-/*BalThetaRef / BalTheta / BalCurCmd 的定义已移到 User/main.c*/
++/*BalThetaRef / BalTheta / BalCurCmd / BalTurnRef / BalTurnCmd 的定义已移到 User/main.c*/
+ volatile uint8_t BalEn;						//1=直立环运行
+ volatile uint8_t BalFall;					//1=曾因倾角过大自动停机
+@@ -61,4 +65,6 @@
+ 	BalTheta = 0;
+ 	BalCurCmd = 0;
++	BalTurnRef = 0;
++	BalTurnCmd = 0;
+ }
+ 
+@@ -66,9 +72,11 @@
+   * 函    数：直立环使能/停止
+   * 参    数：En 1=闭环，0=停机（短路制动）
++  * 参    数：PidSpd 速度环 PI 状态，0->1 时清积分
++  * 参    数：PidTurn 转向环 PI 状态，0->1 时清积分
+   * 返 回 值：无
+   * 说    明：0->1 时清积分与指令，否则上次残留的积分会在使能瞬间推一个电流出去；
+   *           1->0 时显式清 CCR，因为关电流环只是停止写，硬件会保持上一次的占空比
+   */
+-void Balance_SetEnable(uint8_t En, MyPID_t *PidSpd)
++void Balance_SetEnable(uint8_t En, MyPID_t *PidSpd, MyPID_t *PidTurn)
+ {
+ 	if (En)
+@@ -77,7 +85,9 @@
+ 		{
+ 			MyPID_Reset(PidSpd);			//速度环积分清零，避免上一页残留推着车走
++			MyPID_Reset(PidTurn);			//转向环积分清零，否则一使能就自己拐一下
+ 			BalThetaRef = 0;
+ 			BalRateRef = 0;
+ 			BalCurCmd = 0;
++			BalTurnCmd = 0;
+ 			BalFall = 0;
+ 			BalEn = 1;
+@@ -88,4 +98,5 @@
+ 		BalEn = 0;
+ 		BalCurCmd = 0;
++		BalTurnCmd = 0;						//差动电流也要清，否则停车后仍挂着上一拍的差速
+ 		CurRefL = 0;
+ 		CurRefR = 0;
+@@ -177,9 +188,29 @@
+ 
+ /**
++  * 函    数：转向环 PI，50ms 一拍
++  * 参    数：DifRef 目标差速，rpm（右摇杆，左-右为正）
++  * 参    数：DifAct 实测差速，rpm（SpdActL - SpdActR）
++  * 参    数：Pid    差动电流 PI 状态，调用方持有
++  * 返 回 值：差动电流 ΔI，mA，已按 Pid->OutMaxQ 限幅
++  * 说    明：参考工程把 TurnPID.Out 当"差分PWM"，PWML=Ave+Dif、PWMR=Ave-Dif；
++  *           这里换成差分电流，ΔI 同样加左轮、减右轮，由电流环去跟踪。
++  *           对象是正增益（ΔI 为正 → 左轮电流大 → 左轮快 → 差速变大），
++  *           所以误差按常规取 (目标-实测)，直接用 MyPID_Compute，不像角速度环
++  *           那样要把 Ref/Act 对调。
++  *           实测差速来自 50ms 一次的编码器，1 计数≈2.94rpm，本身是阶梯量；
++  *           若低增益下出现持续抖动，先把 tkp 降下来，别急着加微分（本环无 D）。
++  */
++int16_t TurnLoop_Update(int16_t DifRef, int16_t DifAct, MyPID_t *Pid)
++{
++	return (int16_t)MyPID_Compute(Pid, DifRef, DifAct);
++}
++
++/**
+   * 函    数：串口/蓝牙在线改增益
+-  * 参    数：Name      "akp"/"rkp"/"rki"/"vkp"/"vki"
++  * 参    数：Name      "akp"/"rkp"/"rki"/"tkp"/"tki"/"vkp"/"vki"
+   * 参    数：ValQ1000 物理值×1000（与 OLED 显示的数是同一个）
+   * 参    数：PidAng    角度环参数，akp 落在它的 KpQ
+   * 参    数：PidRate   角速度环参数，rkp/rki 走 MyPID_SetGain
++  * 参    数：PidTurn   转向环参数，tkp/tki 走 MyPID_SetGain
+   * 参    数：PidSpd    速度环参数，vkp/vki 走 MyPID_SetGain
+   * 返 回 值：1=已生效，0=名称不认识
+@@ -190,5 +221,6 @@
+   */
+ uint8_t Balance_SetGain(const char *Name, int32_t ValQ1000,
+-                        MyPID_t *PidAng, MyPID_t *PidRate, MyPID_t *PidSpd)
++                        MyPID_t *PidAng, MyPID_t *PidRate,
++                        MyPID_t *PidTurn, MyPID_t *PidSpd)
+ {
+ 	int32_t q;
+@@ -210,4 +242,12 @@
+ 		MyPID_SetGain(PidRate, PidRate->KpQ, q, 0);
+ 	}
++	else if (strcmp(Name, "tkp") == 0)
++	{
++		MyPID_SetGain(PidTurn, q, PidTurn->KiQ, 0);
++	}
++	else if (strcmp(Name, "tki") == 0)
++	{
++		MyPID_SetGain(PidTurn, PidTurn->KpQ, q, 0);
++	}
+ 	else if (strcmp(Name, "vkp") == 0)
+ 	{
+@@ -227,6 +267,6 @@
+ /**
+   * 函    数：读回增益
+-  * 参    数：Id 0=akp 1=rkp 2=rki 3=vkp 4=vki
+-  * 参    数：PidAng / PidRate / PidSpd 与 Balance_SetGain 同一组实例
++  * 参    数：Id 0=akp 1=rkp 2=rki 3=tkp 4=tki 5=vkp 6=vki
++  * 参    数：PidAng / PidRate / PidTurn / PidSpd 与 Balance_SetGain 同一组实例
+   * 返 回 值：Q1000 值
+   * 说    明：Q12→Q1000 加 2048（半个 4096）做四舍五入。
+@@ -234,5 +274,6 @@
+   *           固化参数后屏幕上看到的数与当初发的数对不上，会误以为写错了。
+   */
+-int32_t Balance_GetGain(uint8_t Id, MyPID_t *PidAng, MyPID_t *PidRate, MyPID_t *PidSpd)
++int32_t Balance_GetGain(uint8_t Id, MyPID_t *PidAng, MyPID_t *PidRate,
++                        MyPID_t *PidTurn, MyPID_t *PidSpd)
+ {
+ 	switch (Id)
+@@ -241,5 +282,7 @@
+ 		case 1:		return (PidRate->KpQ * 1000 + 2048) >> 12;
+ 		case 2:		return (PidRate->KiQ * 1000 + 2048) >> 12;
+-		case 3:		return (PidSpd->KpQ  * 1000 + 2048) >> 12;
++		case 3:		return (PidTurn->KpQ * 1000 + 2048) >> 12;
++		case 4:		return (PidTurn->KiQ * 1000 + 2048) >> 12;
++		case 5:		return (PidSpd->KpQ  * 1000 + 2048) >> 12;
+ 		default:	return (PidSpd->KiQ  * 1000 + 2048) >> 12;
+ 	}

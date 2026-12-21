@@ -1,0 +1,41 @@
+--- Hardware/Attitude.h.bak_imu2k
++++ Hardware/Attitude.h
+@@ -54,7 +54,17 @@
+ 
+ /*---------------- 解算参数 ----------------*/
+-/* 采样周期，单位 us。必须与 TIM1 的中断周期一致（System/Timer.c 里 ARR=1000-1、PSC=72-1） */
++/* 采样周期，单位 us。姿态解算仍按 1ms 一拍（System/Timer.c 里 ARR=500-1、PSC=72-1
++   是 500us 中断，main.c 里 2 分频后才调 Att_Update），所以这里仍是 1000 */
+ #define ATT_DT_US			1000
+ 
++/*---------------- IMU 前置一阶低通（2kHz 采样，六轴各自独立） ----------------
++  传感器读取跑 2kHz（500us 一拍），每个轴读出来先过一阶低通再交给解算：
++      α = Ts/(τ+Ts) = 500us/(700us+500us) = 0.41667
++  取 107/256 = 0.41797 → τ = 500us×(1-α)/α = 696us，与 0.7ms 差 0.5%
++  分母取 2 的幂，右移代替除法；状态量再放大 2^6 保精度，避免小差值被截断成 0
++  该低通在 500Hz 处约 -11dB，把 2kHz 采样后再降到 1kHz 用的带外噪声先压掉 */
++#define ATT_LPF_ALPHA_NUM	107
++#define ATT_LPF_ALPHA_DEN	256
++#define ATT_LPF_STATE_SHIFT	6
+ 
+ /* 陀螺增量系数：inc(1000x 角度单位) = GyroRaw × NUM / DEN
+@@ -86,10 +96,17 @@
+ extern volatile uint16_t Att_CalibCnt;		/* 校准进度，0~ATT_CAL_SAMPLES */
+ extern volatile int16_t Att_Offset[3];		/* 零偏：[0]前向加速度 [1]竖直加速度 [2]陀螺 */
++extern volatile int16_t Att_AccFlt[3];		/* 低通后的加速度三轴，2kHz 刷新 */
++extern volatile int16_t Att_GyroFlt[3];		/* 低通后的陀螺三轴，2kHz 刷新 */
+ 
+ /*---------------- 接口 ----------------*/
+ void Att_Init(void);
+ 
+-/* 1kHz 调用（放在 TIM1 中断里）。Acc/Gyro 传 LSM6DS3_ReadAxes 的结果
+-   模块不直接碰 SPI，传感器与算法解耦，换 IMU 时只改上层读取 */
++/* 2kHz 调用：六轴各做一次一阶低通（τ=0.7ms）。
++   放在 LSM6DS3_ReadAxes 之后、Att_Update 之前；首次调用用原始值预置滤波器状态，
++   避免上电瞬间从 0 慢慢爬上来 */
++void Att_FilterAxes(const volatile int16_t *Acc, const volatile int16_t *Gyro);
++
++/* 1kHz 调用（放在 TIM1 中断的 1ms 分频分支里）。Acc/Gyro 传低通后的
++   Att_AccFlt / Att_GyroFlt；模块不直接碰 SPI，传感器与算法解耦，换 IMU 时只改上层读取 */
+ void Att_Update(const volatile int16_t *Acc, const volatile int16_t *Gyro);
+ 

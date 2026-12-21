@@ -1,0 +1,32 @@
+--- User/main.c.bak_cl90	2026-12-10 21:02:17.211015500 +0800
++++ User/main.c	2026-12-10 21:03:26.089031600 +0800
+@@ -317,14 +317,15 @@
+ 
+ 	ADC_CurrentInit();		//电流采样初始化，依赖TIM3的TRGO，必须在Motor_Init之后
+ 	CurrentLoop_Init();		//电流环初始化：给DMA1通道1开传输完成中断（20kHz），必须在ADC之后
+-	CurrentLoop_SetEMF(CeSaved, GEAR_RATIO);	//反电动势前馈系数，用Ce Test保存的Ce（唯一一次浮点）
++	CurrentLoop_SetEMF(CeSaved, GEAR_RATIO);	//反电动势前馈系数（已停用，函数体为空）
+ 	SpeedLoop_Init();		//速度页的速度环初始化：测速变量、两轮PI积分器清零
+ 	Balance_Init();			//直立环初始化：默认停机，必须在Timer之前
+ 
+ 	/*========== 四环 PID 参数：全部在这里填数字，模块内不再有增益宏 ==========
+ 	  Q12：结构体里存的是 物理值×4096（Q1000 ÷1000 即物理值，Q12 = Q1000×4096/1000）
+-	  电流环：Kp 0.7185 CCR/mA、Ki·Ts 0.0715 CCR/mA每拍，输出限幅 ±3600CCR（满占空比）
+-	          参数沿用电平环实测值，本次架构调整不动它
++	  电流环：Kp 0.6943 CCR/mA、Ki·Ts 0.0384 CCR/mA每拍，输出限幅 ±3600CCR（满占空比）
++	          按相位裕度 90° 重配：Kp=2.430V/A、Ki=2686/s，零点 176Hz、穿越 250Hz，
++	          GM 27.3dB；1A 阶跃无过冲、2% 调节 3.85ms；Q12 为 2844、157
+   角度环：Kp [陀螺LSB/角度LSB]，无积分、无微分，输出限幅 ±BAL_RATE_MAX
+   角速度环：Kp [mA/陀螺LSB]、Ki·Ts [mA/陀螺LSB每拍]，输出限幅 ±1200mA
+   速度环：Kp [角度LSB/rpm]、Ki·Ts（Ts=50ms），输出限幅 ±1820（±10°）
+@@ -345,8 +346,8 @@
+     （减半的目的是压掉转向环的抖振，Ti 不变，只降整体增益）
+   角度环已改为纯 P，只借 KpQ/QBits；KdQ 只有并联支路在用
+ 	========================================================================*/
+-	MyPID_Init(&PidCurL,  2943,  293,  0,    3600, 12);			//左轮电流环 PI（参数不变）
+-	MyPID_Init(&PidCurR,  2943,  293,  0,    3600, 12);			//右轮电流环 PI（参数不变）
++	MyPID_Init(&PidCurL,  2844,  157,  0,    3600, 12);			//左轮电流环 PI，PM=90°（Kp=2.430 Ki=2686）
++	MyPID_Init(&PidCurR,  2844,  157,  0,    3600, 12);			//右轮电流环 PI，PM=90°（Kp=2.430 Ki=2686）
+ 	MyPID_Init(&PidAng,   3219,  0,    0,    BAL_RATE_MAX,  12);	//角度环 P，akp=0.786
+ 	MyPID_Init(&PidParaAng, 410, 0,  0,  BAL_CUR_MAX,  12);	//并联角度环 PD，prakp=0.100 prakd=0.789
+ 	MyPID_Init(&PidRate,  983,   12,   0,    BAL_CUR_MAX,   12);	//角速度环 PI，rkp=0.240 rki=0.003

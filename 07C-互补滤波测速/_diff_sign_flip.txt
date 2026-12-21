@@ -1,0 +1,33 @@
+硬件重装后极性镜像：转速、电流全反，角度/角速度未反
+处理：编码器测速、电流反馈、电机输出三处统一取反，IMU 链路不动
+
+【已回滚】22:49 按用户要求把极性全部恢复到本次修改之前：
+       三处取反删除，PidTurn 改回 +2500/+2000，
+       Code=24172、hex 76408 B，与改动前字节一致。
+       以下为原改动记录，留作查证。
+
+--- Hardware/SpeedLoop.c  SpeedRPM_Update
+ void SpeedRPM_Update(int16_t EncL, int16_t EncR)
+ {
++	EncL = -EncL;
++	EncR = -EncR;
++
+ 	SpdActL = (int16_t)(((int32_t)EncL * SL_ENC_TO_RPM_Q12) >> SL_Q);
+ 	SpdActR = (int16_t)(((int32_t)EncR * SL_ENC_TO_RPM_Q12) >> SL_Q);
+ }
+
+--- Hardware/ADC.c  ADC_RawToDeltaLSB
+ 	int32_t Delta = (int32_t)Raw - (int32_t)ADC_CurrentZero[Ch];
+-	return (int16_t)Delta;
++	return (int16_t)(-Delta);
+
+--- Hardware/Motor.c  Motor_SetDuty
+ void Motor_SetDuty(uint8_t n, int16_t Duty)
+ {
++	Duty = -Duty;
++
+ 	if (n == 1)			//指定左电机
+
+编译：armcc 三文件重编 + armlink --via Objects/Project.lnp
+Code=24188 RO-data=2680 RW-data=296 ZI-data=3248，hex 76453 B
+反汇编核对：SpeedRPM_Update / ADC_RawToDeltaLSB / Motor_SetDuty 各有一条 RSBS r,#0

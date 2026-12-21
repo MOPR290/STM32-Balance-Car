@@ -1,0 +1,16 @@
+转向环实测差速恒为 0 的根因与修复
+
+--- User/main.c  TurnLoop_Update 调用（第 977 行）
+ 					BalTurnCmd = TurnLoop_Update(BalTurnRef,
+-					                             (int16_t)((int32_t)SpdActL - (int32_t)SpdActL),
++					                             (int16_t)((int32_t)SpdActL - (int32_t)SpdActR),
+ 					                             &PidTurn);
+
+后果：DifAct 恒等于 0，PidTurn.Act 永远读到 0；
+      误差 E = Ref - 0 = Ref，P 项直接放大摇杆、I 项无界累积，
+      表现为"打杆后越转越快、回杆不收敛"，外观像正反馈，实则完全没有反馈。
+
+编译：armcc main.c 重编 + armlink
+Code=24176 RO-data=2680 RW-data=296 ZI-data=3248，hex 76416 B（修前 24172 / 76408）
+反汇编核对：0x08003bb8 LDR =0x20000034(SpdActL)、0x08003bbc LDR =0x20000036(SpdActR)、
+            0x08003bc0 SUBS r0,r0,r2、SXTH —— 两个操作数已不同。

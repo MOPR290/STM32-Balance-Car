@@ -1,0 +1,18 @@
+--- System/Timer.c.bak_imu2k
++++ System/Timer.c
+@@ -5,4 +5,8 @@
+   * 参    数：无
+   * 返 回 值：无
++  * 说    明：计数时钟 72MHz/72 = 1MHz，ARR=499 即 500us 一次中断（2kHz）。
++  *           IMU 读取与每轴低通跑在 2kHz 这一层；按键、姿态解算、
++  *           角度环、姿态指令低通、电流平均值、编码器仍是 1ms 节拍，
++  *           由 main.c 的中断服务函数内部 2 分频得到，各环周期保持不变。
+   */
+ void Timer_Init(void)
+@@ -18,5 +22,5 @@
+ 	TIM_TimeBaseInitStructure.TIM_ClockDivision = TIM_CKD_DIV1;     //时钟分频，选择不分频，此参数用于配置滤波器时钟，不影响时基单元功能
+ 	TIM_TimeBaseInitStructure.TIM_CounterMode = TIM_CounterMode_Up; //计数器模式，选择向上计数
+-	TIM_TimeBaseInitStructure.TIM_Period = 1000 - 1;                //计数周期，即ARR的值
++	TIM_TimeBaseInitStructure.TIM_Period = 500 - 1;                 //计数周期，即ARR的值，500us一次（2kHz）
+ 	TIM_TimeBaseInitStructure.TIM_Prescaler = 72 - 1;               //预分频器，即PSC的值
+ 	TIM_TimeBaseInitStructure.TIM_RepetitionCounter = 0;            //重复计数器，高级定时器会用到，此处配置为0

@@ -1,0 +1,20 @@
+--- User/main.c.bak_mech	2026-12-11 11:18:18.918501500 +0800
++++ User/main.c	2026-12-11 11:18:31.460541600 +0800
+@@ -151,7 +151,7 @@
+ MyPID_t PidCurL, PidCurR;				//两轮电流环 PID 状态（CurrentLoop 中断里要用，不能 static）
+ 
+ /*---- 角度环 P（1ms，TIM1 中断里跑）：θref - θ --> ωref ----*/
+-volatile int16_t BalTheta;					//实测融合角，角度LSB（前倾为正）
++volatile int16_t BalTheta;					//实测融合角，角度LSB（前倾为正，已扣机械中值）
+ volatile int16_t BalThetaRef;				//目标俯仰角，角度LSB（速度环出、低通+限幅后）
+ volatile int16_t BalRateRef;				//目标角速度，陀螺LSB（角度环输出）
+ static MyPID_t PidAng;						//角度环 P 参数（数值在 main 里 MyPID_Init 填）
+@@ -822,7 +822,7 @@
+ 			  速度环指令低通 → 角度环 P（θ→ωref）→ 角速度环 PI（ω→电流）
+ 			  角速度吃 Att_GyroRaw（就是 OLED 上的 GX），两路先乘 BAL_TH_SIGN 统一极性*/
+ 			{
+-				int32_t th   = (int32_t)BAL_TH_SIGN * (int32_t)Att_Pitch16;
++				int32_t th   = (int32_t)BAL_TH_SIGN * (int32_t)Att_Pitch16 - BAL_MECH_CENTER;
+ 				int16_t gyro = (int16_t)((int32_t)BAL_TH_SIGN * (int32_t)Att_GyroRaw);
+ 
+ 				BalTheta = (int16_t)th;

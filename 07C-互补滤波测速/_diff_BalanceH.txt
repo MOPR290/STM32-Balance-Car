@@ -1,0 +1,54 @@
+--- ../06-位置环防位置漂移/Hardware/Balance.h	2026-12-11 12:06:37.420641900 +0800
++++ Hardware/Balance.h	2026-12-11 14:41:05.258881700 +0800
+@@ -17,6 +17,8 @@
+                       θ 已扣机械中值 BAL_MECH_CENTER，物理直立处 θ=0
+                       角度环已取消 D 项：微分作用由内层角速度环（直接吃陀螺）承担
+       角速度环  1ms：ωref - ω --PI--> 电流指令（mA，±BAL_CUR_MAX）
++      校正级    1ms：电流指令 --滞后(3Hz,−45°)--> --超前(0.5Hz,+45°)--> 限幅
++                      两级都是直流增益 1 的一阶网络，只改相位不改静态标度
+       电流环  20kHz：已有，参数不动，视为理想电流源
+ 
+       转向环   50ms：TurnRef - (SpdActL - SpdActR) --PI--> 差动电流 ΔI
+@@ -95,7 +97,6 @@
+ 									    90 ÷ 0.00875 = 10285.7 → 10286） */
+ #define BAL_CUR_MAX			1200		/* 角速度环输出（电流指令）限幅 ±1200mA */
+ #define BAL_FALL_LSB		7282		/* 倒地判定 40°，超过即自动停机 */
+-#define BAL_SPD_MAX			620			/* 目标转速限幅（直立页 K2/K3 与摇杆满杆） */
+ 
+ /*---------------- 转向环 ----------------
+   参考工程（00-平衡车测试程序）的做法：TurnPID.Target = RH/100×SpeedLevel，
+@@ -143,17 +144,23 @@
+ #define BAL_LP_SHIFT		4
+ 
+ /*---------------- 增益不在这里 ----------------
+-  七个数（akp/rkp/rki/tkp/tki/vkp/vki）与输出限幅全部作为 MyPID_t 的参数，
+-  在 User/main.c 里用 MyPID_Init 填；随时可用蓝牙发 [pid,名称,数值] 在线改。
+-  本模块不持有任何增益，只按形参用 Pid->KpQ / KiQ / QBits / OutMaxQ。
+-      akp：角度环 P，陀螺LSB per 角度LSB
+-      rkp：角速度环 P，mA per 陀螺LSB
+-      rki：角速度环 I，mA per 陀螺LSB 每 1ms
+-      tkp：转向环 P，mA per rpm（差速误差）
+-      tki：转向环 I，mA per rpm 每 50ms
+-      vkp：速度环 P，角度LSB per rpm
+-      vki：速度环 I，角度LSB per rpm 每 50ms
+-  Q1000 ÷1000 即物理值，Q12 = Q1000 × 4096 / 1000 */
++  十二个数与各自的输出限幅全部作为 MyPID_t 的参数，在 User/main.c 里用
++  MyPID_Init 填；随时可用蓝牙发 [pid,名称,数值] 在线改。
++  本模块不持有任何增益，只按形参用 Pid->KpQ / KiQ / KdQ / QBits / OutMaxQ。
++      akp   ：角度环 P，陀螺LSB per 角度LSB              （07 定稿 786）
++      rkp   ：角速度环 P，mA per 陀螺LSB                  （07 定稿 110）
++      rki   ：角速度环 I，mA per 陀螺LSB 每 1ms           （07 定稿 1.2）
++      rkd   ：角速度环 D，mA per 陀螺LSB 每 1ms           （07 定稿 0，留作临时加阻尼）
++      vkp   ：速度环 P，角度LSB per rpm                   （07 定稿 9000）
++      vki   ：速度环 I，角度LSB per rpm 每 50ms           （07 定稿 250）
++      tkp   ：转向环 P，mA per rpm（差速误差）            （07 定稿 610）
++      tki   ：转向环 I，mA per rpm 每 50ms                （07 定稿 488）
++      prakp ：并联角度支路 P，mA per 角度LSB              （07 定稿 100）
++      prakd ：并联角度支路 D，mA per 陀螺LSB（内部 /628） （07 定稿 0，Ki 字段不参与）
++      poskp ：位置环 P，角度LSB per mm                    （07 定稿 488）
++      poskd ：位置环 D，角度LSB per mm(ΔE)                （07 定稿 366）
++  Q1000 ÷1000 即物理值，Q12 = Q1000 × 4096 / 1000
++  校正级的八个 Q12 系数不走这条路：它们是固定的网络参数，写在 Balance.c 里 */
+ 
+ /* 串口/蓝牙调参允许的范围（Q1000），防止手误打成天文数字导致乘法溢出。
+    上限受 Serial_ParseInt 的 30000 钳位限制，再大也收不进来 */

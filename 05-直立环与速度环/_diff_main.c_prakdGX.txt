@@ -1,0 +1,11 @@
+--- User/main.c.bak_prakdGX	2026-12-10 20:39:52.894736400 +0800
++++ User/main.c	2026-12-10 20:40:02.661123400 +0800
+@@ -844,7 +844,7 @@
+ 						/*角速度环：GX 比目标更负时输出正电流，把车轮往前送
+ 						  （本环对象是负增益，误差在函数里取了反）*/
+ 						BalCurCmd   = RateLoop_Update(BalRateRef, gyro, &PidRate);
+-						BalCurCmd  += ParallelAngleLoop_Update(BalThetaRef, BalTheta, &PidParaAng);
++						BalCurCmd  += ParallelAngleLoop_Update(BalThetaRef, BalTheta, gyro, &PidParaAng);
+ 
+ 						if (BalCurCmd >  BAL_CUR_MAX)	{BalCurCmd =  BAL_CUR_MAX;}
+ 						if (BalCurCmd < -BAL_CUR_MAX)	{BalCurCmd = -BAL_CUR_MAX;}
