@@ -37,6 +37,7 @@ _bak_*/
 # Office 临时锁文件
 ~$*
 
+# 本地测试/补丁脚本；演示文稿不纳入仓库
 /_*.py
 *.pptx
 /_已移除文件/
@@ -44,6 +45,8 @@ _bak_*/
 /_pm_chart.svg
 /_sch_preview.png
 
+# 本地资料仅保存在本机，不上传
+/本地资料/
 
 # 上位机 ESP32 本地配对密钥（由 esp32/pair.py 本地生成，禁止入库）
 程序源码/上位机/STL50B2-Studio/esp32/main/pair_private*.h
