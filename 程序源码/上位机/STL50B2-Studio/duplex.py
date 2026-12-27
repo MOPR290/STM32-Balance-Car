@@ -13,13 +13,13 @@ import diag
 
 # 速度标度按轮速 rpm 计：轮径 65mm，1rpm = π×0.065/60 ≈ 3.4034mm/s
 # 满轴 ±100 对应最大速度指令 400rpm（≈1.361m/s）；前进/后退点动固定 100rpm（≈0.340m/s，轴值 ±25）
-# 注意：STM32 07D 固件 LC_SPD_FULL_RPM=38，实车目标转速 = 轴值×0.38rpm
+# 注意：STM32 07D 固件 LC_SPD_FULL_RPM=400，实车目标转速 = 轴值×4rpm
 RPM_TO_MS = math.pi * .065 / 60.
 SPEED_FULL_RPM = 400
 JOG_FB_RPM = 100
 MAX_V = SPEED_FULL_RPM * RPM_TO_MS
-MAX_W = math.radians(200.0)   # 满轴转角指令 ±200°/s，与 STM32 BAL_YAW_SPD_MAX 对齐（上位机 w 单位即 rad/s）
-# 点动 L/R 仍给出原 ±42 轴（±1.466 rad/s），保持手动转向量感不变
+MAX_W = 1.0   # 满轴转角指令 ±1.0rad/s（±57.3°/s），与 STM32 07D 固件 LC_YAW_FULL_DEG10=573 对齐（上位机 w 单位即 rad/s）
+# 点动 L/R 取满轴 42%（±0.42rad/s）
 JOG = {'F':(JOG_FB_RPM*RPM_TO_MS,0.), 'B':(-JOG_FB_RPM*RPM_TO_MS,0.),
        'L':(0.,.42*MAX_W), 'R':(0.,-.42*MAX_W)}
 # 蓝牙（HC-04BLE 透传）往返比 ESP-NOW 慢一个连接间隔量级，回执新鲜度与等待窗口都要放宽：

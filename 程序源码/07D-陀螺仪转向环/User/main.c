@@ -69,7 +69,7 @@ int main(void)
 
   控制结构（由内到外）：
       · 电流环   20kHz PI
-      · 角速度环 1ms PI，输出经 1.32Hz/−45° 滞后 + 0.5Hz/60° 超前校正
+      · 角速度环 1ms PI，输出经 3Hz/−45° 滞后 + 0.5Hz/60° 超前校正
       · 角度环   1ms P
       · 速度环   50ms PI，输出经 1ms 低通（τ=16ms）后限幅 ±10°
       · 位置环   50ms PD，与速度环输出并联后限幅 ±10°
@@ -402,7 +402,7 @@ int main(void)
 	MyPID_Init(&PidAng,   18000, 0,    0,    BAL_RATE_MAX,  12);	//角度环 P
 	MyPID_Init(&PidRate,  113,   1,    0,    BAL_CUR_MAX,   12);	//角速度环 PI
 	MyPID_Init(&PidYaw,   819,   8,    0,    BAL_YAW_CUR_MAX, 12);	//转向环 PI
-	MyPID_Init(&PidSpd,   72000, 1024,  00,    BAL_SPD_OUT_MAX, 12);	//速度环 PI（±10°）
+	MyPID_Init(&PidSpd,   72000, 712,  00,    BAL_SPD_OUT_MAX, 12);	//速度环 PI（±10°）
 	MyPID_Init(&PidPos,   3000,   0,    10500, BAL_SPD_OUT_MAX, 12);	//位置环 PD（±10°）
 	Serial_Init();			//USART1（PA9/PA10）9600，示波帧走TXE中断，可收摇杆包
 	LC_Init();				//LC 接收状态机清零（雷达侧 ESP32 下发速度/转向）
