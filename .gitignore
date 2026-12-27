@@ -44,5 +44,6 @@ _bak_*/
 /_pm_chart.svg
 /_sch_preview.png
 
+
 # 上位机 ESP32 本地配对密钥（由 esp32/pair.py 本地生成，禁止入库）
 程序源码/上位机/STL50B2-Studio/esp32/main/pair_private*.h
