@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>巡迹 · LiDAR Studio</title>
+<link rel="icon" href="/mark.svg"><link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/navigation.css">
+<link rel="stylesheet" href="/autonomy.css">
+<script src="/app.js" defer></script>
+<script src="/navigation.js" defer></script>
+<script src="/autonomy.js" defer></script>
+</head>
+<body>
+<header><div class="wrap bar">
+  <div class="brand"><img width="38" height="38" src="/mark.svg" alt="">巡迹 <span>LiDAR Studio</span></div>
+  <div class="navtabs">
+    <button id="cloudTab" aria-pressed="true">点云工作台</button>
+    <button id="planTab" aria-pressed="false" data-icon="route">自动寻路</button>
+    <button id="loopTab" aria-pressed="false" data-icon="live">闭环导航</button>
+  </div>
+  <div class="actions">
+    <button id="help" class="plain" data-icon="help">使用指南</button>
+    <i class="divider"></i>
+    <button id="import" data-icon="upload">导入文件</button>
+    <input id="file" type="file" accept=".bin,.jsonl,.json" hidden>
+    <button class="primary" data-icon="download" id="export">导出点云</button>
+  </div>
+</div></header>
+<main class="wrap" id="cloud">
+  <section class="heading">
+    <div class="row"><h1>点云工作台</h1><span class="model">STL-50B2</span></div>
+    <div class="switch" aria-label="数据源">
+      <button id="replay" data-icon="replay" aria-pressed="true">离线回放</button>
+      <button id="live" data-icon="live" aria-pressed="false">实时监测</button>
+    </div>
+  </section>
+  <div class="layout">
+    <section class="panel viewer" id="viewer">
+      <div id="stage">
+        <canvas id="radar" aria-label="雷达平面点云，正前方为零度，角度顺时针增加"></canvas>
+        <div class="topline row">
+          <span id="badge"><i></i><span id="status">加载中</span></span>
+          <span id="name"></span>
+          <button data-icon="camera" id="snapshot" title="保存视图 PNG"></button>
+          <button data-icon="expand" id="fullscreen" title="全屏切换"></button>
+        </div>
+        <div id="empty" hidden><strong>等待远端点云</strong><p id="reason"></p>
+        <button id="guide" data-icon="help">查看接入方式</button></div>
+        <div class="legend"><span id="key">置信度</span><div id="gradient"></div><div class="ends"><span id="low">0</span><span id="high">255</span></div></div>
+        <div class="zoom">
+          <button id="plus" data-icon="plus" title="放大"></button>
+          <button id="minus" data-icon="minus" title="缩小"></button>
+          <button id="center" data-icon="center" title="视图复位"></button>
+        </div>
+        <div id="tip" hidden></div>
+      </div>
+      <div class="player" id="player">
+        <button class="plain" data-icon="prev" id="prev" title="上一圈 (←)"></button>
+        <button class="primary" data-icon="pause" id="play" title="播放或暂停 (空格)"></button>
+        <button class="plain" data-icon="next" id="next" title="下一圈 (→)"></button>
+        <span class="time" id="now">00:00</span>
+        <input aria-label="回放进度" id="timeline" type="range" min="0" max="1" value="0">
+        <span class="time" id="duration">00:00</span>
+        <select id="rate" aria-label="回放速度">
+          <option value=".25">0.25×</option><option value=".5">0.5×</option>
+          <option selected value="1">1.0×</option><option value="1.5">1.5×</option><option value="2">2.0×</option>
+        </select>
+        <button id="loop" class="plain" data-icon="loop" title="循环播放" aria-pressed="true"></button>
+      </div>
+      <div id="stream" class="player" hidden><span id="received">已接收 0 圈</span>
+        <button id="record" data-icon="record" disabled>开始录制</button></div>
+    </section>
+    <aside>
+      <section class="panel card">
+        <div class="row cardhead"><h2 data-icon="pulse">扫描概况</h2><button class="plain" id="details">详情 <span>›</span></button></div>
+        <div class="metrics">
+          <div><label>有效点数</label><strong id="points">—</strong><small>点</small><canvas id="curve1"></canvas></div>
+          <div><label>扫描转速</label><strong id="rpm">—</strong><small>rpm</small><canvas id="curve2"></canvas></div>
+          <div><label>最近距离</label><strong id="near">—</strong><small>m</small></div>
+          <div><label>最远距离</label><strong id="far">—</strong><small>m</small></div>
+        </div>
+      </section>
+      <section class="panel card settings">
+        <div class="row cardhead"><h2 data-icon="sliders">显示设置</h2><button class="plain" id="reset" data-icon="reset">重置</button></div>
+        <div><div class="control"><label for="range">显示半径</label><output id="radius"></output></div>
+          <input type="range" min="1" max="15" value="8" step=".5" id="range"></div>
+        <div class="control"><label for="color">着色模式</label>
+          <div class="colorbox"><i></i><select id="color"><option value="confidence">置信度</option><option value="distance">距离</option><option value="mono">单色</option></select></div></div>
+        <div><div class="control"><label for="threshold">置信度阈值</label><output id="cutoff"></output></div>
+          <input type="range" min="0" max="255" value="0" id="threshold"></div>
+        <div class="control"><label>余辉圈数</label><div class="segments" id="trail">
+          <button>1</button><button>2</button><button aria-pressed="true">4</button><button>8</button>
+        </div></div>
+        <div class="control"><label for="grid">极坐标网格</label><input id="grid" type="checkbox" role="switch" checked></div>
+      </section>
+    </aside>
+  </div>
+  <footer><span data-icon="mouse">滚轮缩放 · 拖动平移 · 悬停查看测点</span><span id="counter"></span></footer>
+</main>
+<section class="wrap" id="nav" hidden>
+  <div class="heading">
+    <div class="row"><h1>自动寻路</h1><span class="model">A* · 10 cm 栅格</span></div>
+    <div class="switch"><button id="example" aria-pressed="true">绕障示例</button><button id="fromScan" aria-pressed="false">当前点云</button></div>
+  </div>
+  <div class="layout">
+    <section class="panel viewer">
+      <div id="mapStage">
+        <canvas id="map" aria-label="自动寻路地图，向上为前，向左为左。点击设置目标或起点"></canvas>
+        <div class="mapTag" id="mapTag"></div>
+        <div class="mapTools"><button id="pickStart">设起点</button><button id="pickGoal" aria-pressed="true">设终点</button></div>
+        <div class="mapKey"><span>路线</span><span>障碍</span><span>膨胀区</span><span>未知</span></div>
+      </div>
+      <div class="navfoot">
+        <button id="drive" class="primary">模拟行驶</button>
+        <button id="gate">关闭通道</button>
+        <button id="autoPair" hidden>自动选点</button>
+        <span id="coords"></span><button id="resetPlan" class="plain" data-icon="reset">重置</button>
+      </div>
+    </section>
+    <aside>
+      <section class="panel card">
+        <div class="row cardhead"><h2 data-icon="route">规划结果</h2><button class="plain" id="explain">算法说明 ›</button></div>
+        <div id="planStatus" role="status">正在规划</div>
+        <div class="metrics">
+          <div><label>路线长度</label><strong id="length">—</strong><small>m</small></div>
+          <div><label>车体外净距下界</label><strong id="clearance">—</strong><small>m</small></div>
+          <div><label>搜索格数</label><strong id="expanded">—</strong><small>格</small></div>
+          <div><label>计算耗时</label><strong id="elapsed">—</strong><small>ms</small></div>
+        </div>
+      </section>
+      <section class="panel card settings">
+        <div class="row cardhead"><h2 data-icon="sliders">规划参数</h2><button class="plain" id="routeSave" data-icon="download">导出路线</button></div>
+        <div><div class="control"><label for="foot">模拟车体半径</label><output id="footValue"></output></div><input id="foot" type="range" min="5" max="70" value="15" step="5"></div>
+        <div><div class="control"><label for="padding">额外余量</label><output id="padValue"></output></div><input id="padding" type="range" min="0" max="40" value="0" step="5"></div>
+        <div class="control"><label for="showSearch">显示 A* 搜索区域</label><input id="showSearch" type="checkbox" role="switch" checked></div>
+        <div class="control"><label for="showRaw">对照原始栅格路径</label><input id="showRaw" type="checkbox" role="switch"></div>
+        <p id="planHint"></p>
+      </section>
+    </aside>
+  </div>
+  <footer><span>局部坐标 · X 向前，Y 向左 · 单位米</span><span>仅用于算法验证，无电机输出</span></footer>
+</section>
+<section class="wrap" id="autonomy" hidden>
+  <div class="heading">
+    <div class="row"><h1>闭环导航</h1><span class="model" id="algorithmName">SLAM · A* · DWA</span></div>
+    <div class="row headingTools">
+      <span id="linkBadge" class="linkBadge" data-state="off">未连接</span>
+      <button id="connect" data-icon="link" title="连接 STM32 与激光雷达">连接</button>
+      <div class="switch"><button id="simMode" aria-pressed="true">已知地图</button><button id="blindMode" aria-pressed="false">无底图仿真</button><button id="slamMode" aria-pressed="false">雷达建图</button></div>
+    </div>
+  </div>
+  <div class="panel atlasbar">
+    <div><strong id="atlasStatus">新建地图</strong> <span id="graphInfo"></span></div>
+    <div class="row">
+      <button id="persist" data-icon="download">保存地图与目标</button>
+      <button id="restoreMap">加载地图</button>
+      <button id="previousMap" title="恢复上一次保存的版本">上一版</button>
+      <button id="openTools" aria-expanded="false">算法与任务</button>
+      <button id="boardPanel" class="primary">移动控制</button>
+    </div>
+  </div>
+  <div class="panel" id="advanced" hidden>
+    <section>
+      <h2>规划与跟踪</h2>
+      <div class="row">
+        <select id="searchMethod" aria-label="全局规划"><option value="astar">A* 全局搜索</option><option value="dstar">D* Lite 增量搜索</option></select>
+        <select id="driveMethod" aria-label="局部控制"><option value="dwa">DWA 动态窗口</option><option value="mpc">MPC 预测控制</option></select>
+      </div>
+      <label><input id="recoverRoute" type="checkbox"> 受阻时尝试备用路线</label>
+      <label><input id="aiSupervise" type="checkbox" checked> AI 本地监督：受阻自动试错换路</label>
+      <small id="plannerInfo"></small>
+      <small id="aiInfo"></small>
+    </section>
+    <section>
+      <h2>导航任务</h2>
+      <div class="row">
+        <button id="appendGoal" aria-pressed="false">追加途经点</button>
+        <button id="frontier">自主探索</button>
+        <button id="homeGoal">回原点</button>
+        <button id="clearGoals">清空</button>
+      </div>
+      <small id="taskInfo"></small>
+      <small id="feedbackInfo"></small>
+    </section>
+    <section>
+      <h2>地图分区</h2>
+      <div class="row"><input id="zoneName" maxlength="28" placeholder="分区名，如一楼" aria-label="分区名称"><button id="saveZone">另存分区</button></div>
+      <div class="row"><select id="zoneList" aria-label="已保存分区"></select><button id="loadZone">加载分区</button></div>
+      <small>同名分区会更新，最近保存的地图会自动加载。</small>
+    </section>
+  </div>
+  <div class="panel consolePanel" id="motion" hidden>
+    <div>
+      <strong id="linkName">未接入双向串口</strong>
+      <p id="ackState"></p><p id="telemetry"></p><p id="wireState"></p>
+    </div>
+    <div class="armarea">
+      <input id="pin" type="password" maxlength="6" inputmode="numeric" autocomplete="off" placeholder="终端启用码" aria-label="终端启用码">
+      <button id="arm">启用控制</button><button id="follow">启动自主移动</button>
+    </div>
+    <div class="pad">
+      <button data-jog="L">左转 +45°</button><div><button data-jog="F">前进</button><button data-jog="B">后退</button></div><button data-jog="R">右转 -45°</button>
+    </div>
+    <button id="halt">停止并锁定</button>
+  </div>
+  <div class="layout">
+    <section class="panel viewer">
+      <div id="world">
+        <canvas id="scene" aria-label="世界坐标地图，点击设置固定目标"></canvas>
+        <div class="mapTag" id="simTime">等待建图</div>
+        <div class="mapTools"><button id="mapView" aria-pressed="true">叠加地图</button><button id="boxMode" aria-pressed="false">放置障碍</button></div>
+        <div class="mapKey"><span>规划</span><span>已行驶</span><span>预测</span><span>雷达命中</span></div>
+      </div>
+      <div class="navfoot">
+        <button id="runLoop" class="primary">开始导航</button><button id="single">单步</button>
+        <button id="loopGate">关闭通道</button>
+        <select id="loopRate" aria-label="仿真倍率"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
+        <button id="restart" class="plain" data-icon="reset">重置</button>
+      </div>
+    </section>
+    <aside>
+      <section class="panel card">
+        <div class="row cardhead"><h2 data-icon="pulse">导航状态</h2><button class="plain" id="saveMap" data-icon="download">导出快照</button></div>
+        <div id="loopStatus" role="status">正在初始化</div>
+        <div class="metrics">
+          <div><label>距目标</label><strong id="remaining">—</strong><small>m</small></div>
+          <div><label>横向偏差</label><strong id="offtrack">—</strong><small>m</small></div>
+          <div><label>速度指令</label><strong id="linear">—</strong><small>rpm</small></div>
+          <div><label>角速度指令</label><strong id="angular">—</strong><small>rad/s</small></div>
+        </div>
+      </section>
+      <section class="panel card" id="viewPanel">
+        <div class="row cardhead"><h2 data-icon="sliders">显示设置</h2></div>
+        <div class="control"><label for="viewRadius">显示半径</label><output id="viewRadiusValue"></output></div>
+        <input id="viewRadius" type="range" min="1" max="15" value="8" step=".5">
+      </section>
+      <section class="panel card settings" id="pipeline">
+        <div class="row cardhead"><h2 data-icon="route">算法运行数据</h2><button class="plain" id="howLoop">原理 ›</button></div>
+        <div class="control"><label>估计位置 (X, Y)</label><b id="location"></b></div>
+        <div class="control"><label>车头朝向</label><b id="yaw"></b></div>
+        <div class="control"><label>航向控制（目标 / 误差 / 角速度）</label><b id="headingPd"></b></div>
+        <div class="control"><label>匹配点 / 均方根误差</label><b id="alignment"></b></div>
+        <div class="control"><label>全局规划次数</label><b id="replans"></b></div>
+        <div class="control"><label>DWA 可行 / 采样</label><b id="feasible"></b></div>
+        <div class="control"><label id="scoreLabel">仿真定位偏差</label><b id="positionError"></b></div>
+        <p id="loopHint"></p>
+      </section>
+    </aside>
+  </div>
+  <footer><span>地图初始位置为原点 · X 向前，Y 向左 · 正角逆时针</span><span id="outputMode">软件验证 · 无硬件输出</span></footer>
+</section>
+<dialog id="modal"><div class="row"><h2 id="modalTitle"></h2><button class="plain" data-icon="close" id="close" title="关闭"></button></div><div id="body"></div></dialog>
+<div id="toast" role="status" hidden></div>
+</body></html>

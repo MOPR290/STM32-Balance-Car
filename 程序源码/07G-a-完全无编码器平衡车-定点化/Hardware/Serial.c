@@ -2,6 +2,7 @@
 #include "Serial.h"
 #include "SpeedLoop.h"					//用MAX_SPEED_RPM做上位机指令限幅
 #include "Balance.h"					//用BAL_YAW_SPD_MAX做右摇杆的偏航角速度满量程
+#include "LC.h"						//LC 二进制协议：雷达侧 ESP32 下发速度/转向
 #include <stdio.h>
 #include <stdarg.h>
 #include <string.h>
@@ -282,6 +283,27 @@ uint8_t Serial_SendScope(int16_t Target, int16_t Speed)
 	Serial_TxIdx = 0;
 	Serial_TxLen = Len;
 	USART_ITConfig(USART1, USART_IT_TXE, ENABLE);			//开TXE中断，中断里立刻开始送第一个字节
+	return 1;
+}
+
+/**
+  * 函    数：发送一段原始字节（LC 回执用）
+  * 参    数：Buf 待发数据；Len 字节数（≤SER_TX_LEN）
+  * 返 回 值：1=已启动发送，0=上一帧还没发完或长度超限
+  * 说    明：与 Serial_SendScope 共用 Serial_TxFrame/TXE 中断，先到先发，
+  *           后到的由调用方重试（LC_Service 每圈重试）
+  */
+uint8_t Serial_SendRaw(const uint8_t *Buf, uint8_t Len)
+{
+	uint8_t i;
+
+	if (Serial_TxIdx < Serial_TxLen)	{return 0;}
+	if (Len > SER_TX_LEN)				{return 0;}
+
+	for (i = 0; i < Len; i ++)	{Serial_TxFrame[i] = Buf[i];}
+	Serial_TxIdx = 0;
+	Serial_TxLen = Len;
+	USART_ITConfig(USART1, USART_IT_TXE, ENABLE);
 	return 1;
 }
 
@@ -642,6 +664,10 @@ void USART1_IRQHandler(void)
 		uint8_t ch = USART_ReceiveData(USART1);					//读取数据寄存器，存放在接收的数据变量
 		Serial_RxData = ch;
 
+		/*LC 二进制帧优先：'L''C' 开头 12 字节由 LC 状态机消费；
+		  不是 LC 帧头的字节交回下面的 ASCII 状态机*/
+		if (LC_FeedByte(ch) == 0)
+		{
 		/*两套状态机共用RxState：RxState==0时既可能是"等'['"也可能是"正在收一行裸数字"，
 		  遇到'['就转去收包，遇到'\r'/'\n'就把攒到的行提交
 		  优先级：'['高于行首，所以[joystick,...]包尾后面跟着的\r\n不会被误判成空行*/
@@ -716,6 +742,7 @@ void USART1_IRQHandler(void)
 				pRxLine = 0;
 			}
 		}
+		}	/* if (LC_FeedByte(ch) == 0) 结束 */
 
 		USART_ClearITPendingBit(USART1, USART_IT_RXNE);			//清除USART1的RXNE标志位
 																//读取数据寄存器会自动清除此标志位

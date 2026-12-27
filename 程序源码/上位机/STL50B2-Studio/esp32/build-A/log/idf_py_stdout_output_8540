@@ -1,0 +1,1 @@
+Command: cmake -G Ninja -B D:\STM32Proj\PID平衡车\我的平衡车-新版带电流环\程序源码\上位机\STL50B2-Studio\esp32\build-A -DPYTHON_DEPS_CHECKED=1 -DPYTHON=D:\esp\.espressif\python_env\idf6.1_py3.12_env\Scripts\python.exe -DESP_PLATFORM=1 -DSDKCONFIG=sdkconfig.A -DBOARD_ROLE=A -DCCACHE_ENABLE=True D:\STM32Proj\PID平衡车\我的平衡车-新版带电流环\程序源码\上位机\STL50B2-Studio\esp32

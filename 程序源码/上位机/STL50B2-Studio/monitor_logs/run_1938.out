@@ -1,0 +1,83 @@
+================================================================
+上位机自主探索监控  http://127.0.0.1:8790
+链路: board=True connected=True mode=bt bt=True bridge=9126
+日志: D:\STM32Proj\PID平衡车\我的平衡车-新版带电流环\程序源码\上位机\STL50B2-Studio\monitor_logs\nav_monitor_20261224_193620.jsonl
+会话: 29ea79e6caa1e6aeafcf4435ef5e5772（指定会话，mode=scan，source=live）
+任务: 当前已是「自主探索」
+提示: Ctrl+C 只结束监控，不会停车或改变导航任务。
+================================================================
+[19:36:20] status=preview 定位=tracking pos=(-0.33,-0.71) 距目标=0.75 帧=369 路径=3 AI=— 试错=0/6 脱困=False
+[19:36:23] status=preview 定位=tracking pos=(-0.29,-0.71) 距目标=0.78 帧=391 路径=3 AI=— 试错=0/6 脱困=False
+[19:36:26] status=preview 定位=tracking pos=(-0.30,-0.72) 距目标=0.77 帧=412 路径=0 AI=reverse 试错=1/6 脱困=False
+
+[2026-12-24T19:36:28.755] [异常] 导航停止：blocked — 没有可行速度 / 连续受阻，导航已停止
+  · 停止原因：没有可行速度 / 连续受阻，导航已停止
+  · 本地监督：最近动作 reverse（原因 stalled，来源 model，置信度 0.884），已试错 1/6
+  · 当前规划轨迹为空（无可用路径）
+  · 距目标 0.79 m，当前位置 (-0.28, -0.72) m
+  · 检测到 4 个动态障碍
+  状态=blocked | 定位=tracking | 帧=426 | AI=reverse 试错1/6 | 路径=0 | 动态障碍=4
+  AI 动作轨迹: ✓:reverse
+  服务端最近诊断: 自主跟随 following=False; 回执就绪; 蓝牙恢复正常; 导航状态 -> blocked
+[19:36:28.834] 导航已恢复：blocked -> preview
+[19:36:29] status=preview 定位=tracking pos=(-0.29,-0.72) 距目标=0.78 帧=434 路径=3 AI=reverse 试错=1/6 脱困=False
+
+[2026-12-24T19:36:32.606] [异常] 导航停止：blocked — 没有可行速度 / 连续受阻，导航已停止
+  · 停止原因：没有可行速度 / 连续受阻，导航已停止
+  · 本地监督：最近动作 reverse（原因 stalled，来源 model，置信度 0.884），已试错 1/6
+  · 当前规划轨迹为空（无可用路径）
+  · 距目标 0.77 m，当前位置 (-0.29, -0.72) m
+  · 检测到 1 个动态障碍
+  状态=blocked | 定位=tracking | 帧=453 | AI=reverse 试错1/6 | 路径=0 | 动态障碍=1
+  AI 动作轨迹: ✓:reverse
+  服务端最近诊断: 导航状态 -> blocked; 导航状态 -> preview; 导航状态 -> blocked
+[19:36:32.732] 导航已恢复：blocked -> preview
+[19:36:32] status=preview 定位=tracking pos=(-0.30,-0.73) 距目标=0.77 帧=456 路径=3 AI=reverse 试错=1/6 脱困=False
+[19:36:36] status=preview 定位=tracking pos=(-0.31,-0.72) 距目标=0.76 帧=477 路径=3 AI=reverse 试错=1/6 脱困=False
+
+[2026-12-24T19:36:36.212] [异常] 导航停止：blocked — 没有可行速度 / 连续受阻，导航已停止
+  · 停止原因：没有可行速度 / 连续受阻，导航已停止
+  · 本地监督：最近动作 reverse（原因 stalled，来源 model，置信度 0.884），已试错 1/6
+  · 当前规划轨迹为空（无可用路径）
+  · 距目标 0.78 m，当前位置 (-0.29, -0.72) m
+  · 检测到 2 个动态障碍
+  状态=blocked | 定位=tracking | 帧=479 | AI=reverse 试错1/6 | 路径=0 | 动态障碍=2
+  AI 动作轨迹: ✓:reverse
+  服务端最近诊断: 导航状态 -> preview; 导航状态 -> blocked
+[19:36:36.655] 导航已恢复：blocked -> preview
+[19:36:37.464] [异常·重复] 导航停止：blocked — 没有可行速度 / 连续受阻，导航已停止（完整记录已写入日志）
+[19:36:37.590] 导航已恢复：blocked -> preview
+[19:36:39] status=preview 定位=tracking pos=(-0.27,-0.72) 距目标=0.79 帧=499 路径=3 AI=reverse 试错=1/6 脱困=False
+
+[2026-12-24T19:36:40.008] [异常] 导航停止：blocked — 没有可行速度 / 连续受阻，导航已停止
+  · 停止原因：没有可行速度 / 连续受阻，导航已停止
+  · 本地监督：最近动作 reverse（原因 stalled，来源 model，置信度 0.884），已试错 1/6
+  · 当前规划轨迹为空（无可用路径）
+  · 距目标 0.77 m，当前位置 (-0.29, -0.72) m
+  · 检测到 1 个动态障碍
+  状态=blocked | 定位=tracking | 帧=505 | AI=reverse 试错1/6 | 路径=0 | 动态障碍=1
+  AI 动作轨迹: ✓:reverse
+  服务端最近诊断: 导航状态 -> preview; 导航状态 -> blocked
+[19:36:40.122] 导航已恢复：blocked -> preview
+[19:36:41.514] [异常·重复] 导航停止：blocked — 没有可行速度 / 连续受阻，导航已停止（完整记录已写入日志）
+[19:36:41.753] 导航已恢复：blocked -> preview
+[19:36:42] status=preview 定位=tracking pos=(-0.31,-0.72) 距目标=0.76 帧=520 路径=3 AI=reverse 试错=1/6 脱困=False
+[19:36:45] status=preview 定位=tracking pos=(-0.27,-0.72) 距目标=0.79 帧=541 路径=3 AI=reverse 试错=1/6 脱困=False
+[19:36:48] status=preview 定位=tracking pos=(-0.28,-0.71) 距目标=0.79 帧=562 路径=3 AI=reverse 试错=1/6 脱困=False
+[19:36:51] status=preview 定位=tracking pos=(-0.28,-0.72) 距目标=0.78 帧=583 路径=3 AI=reverse 试错=1/6 脱困=False
+[19:36:54] status=preview 定位=tracking pos=(-0.29,-0.72) 距目标=0.78 帧=605 路径=3 AI=reverse 试错=1/6 脱困=False
+[19:36:57] status=preview 定位=tracking pos=(-0.30,-0.73) 距目标=0.76 帧=626 路径=3 AI=reverse 试错=1/6 脱困=False
+
+[2026-12-24T19:36:57.880] [异常] 导航停止：blocked — 没有可行速度 / 连续受阻，导航已停止
+  · 停止原因：没有可行速度 / 连续受阻，导航已停止
+  · 本地监督：最近动作 reverse（原因 stalled，来源 model，置信度 0.884），已试错 1/6
+  · 当前规划轨迹为空（无可用路径）
+  · 距目标 0.81 m，当前位置 (-0.26, -0.71) m
+  · 检测到 1 个动态障碍
+  状态=blocked | 定位=tracking | 帧=630 | AI=reverse 试错1/6 | 路径=0 | 动态障碍=1
+  AI 动作轨迹: ✓:reverse
+  服务端最近诊断: 导航状态 -> blocked; 导航状态 -> preview; 导航状态 -> blocked
+[19:36:58.011] 导航已恢复：blocked -> preview
+[19:37:00] status=preview 定位=tracking pos=(-0.27,-0.71) 距目标=0.80 帧=648 路径=3 AI=reverse 试错=1/6 脱困=False
+[19:37:03] status=preview 定位=tracking pos=(-0.31,-0.73) 距目标=0.75 帧=670 路径=3 AI=reverse 试错=1/6 脱困=False
+日志已保存：D:\STM32Proj\PID平衡车\我的平衡车-新版带电流环\程序源码\上位机\STL50B2-Studio\monitor_logs\nav_monitor_20261224_193620.jsonl（共 9 条记录）

@@ -1,0 +1,54 @@
+{
+  "meta": {
+    "time": "2026-12-26 17:35:12",
+    "mode": "ble C4:26:04:07:04:D0 (HC-04BLE FFE1, UART 9600)",
+    "freqs_mhz": [
+      4800
+    ],
+    "sweep_mode": "angle",
+    "amp_deg_cmd": 5.0,
+    "amp_x10_cmd": 50,
+    "amp_max_deg": 5.0,
+    "settle_cycles": 1.0,
+    "min_cycles": 3.0,
+    "skip": []
+  },
+  "rows": [
+    {
+      "f_hz": 4.8,
+      "ref_amp_dps": 36.33045922146589,
+      "act_amp_dps": 50.644086756261125,
+      "ref_phase_deg": 176.3703149559784,
+      "act_phase_deg": 146.92773337925132,
+      "ref_coherent": true,
+      "ref_cycles": 12.0,
+      "ref_resid_pct": 55.28791369233589,
+      "act_resid_pct": 83.67488574051386,
+      "T_re": 1.213949394095774,
+      "T_im": -0.6852144673142676,
+      "T_mag_db": 2.8851571331057797,
+      "T_phase_deg": -29.44258157672709,
+      "L_re": -1.415199327629085,
+      "L_im": -1.3297564469065495,
+      "L_mag_db": 5.76461293957423,
+      "L_phase_deg": -136.78288347027993,
+      "L_mag": 1.9419169253630149,
+      "samples": 125,
+      "amp_deg_cmd": 5.0,
+      "amp_deg_used": 5.0,
+      "settle_ms": 500,
+      "cap_ms": 2500,
+      "cycles": 12.0,
+      "coherent_block_ms": 2500,
+      "expected_frames": 125,
+      "frames": 125,
+      "seq_gaps": 0,
+      "bad_chk": 11,
+      "status": "done"
+    }
+  ],
+  "summary": {
+    "direct_pm": null,
+    "extrapolated": null
+  }
+}

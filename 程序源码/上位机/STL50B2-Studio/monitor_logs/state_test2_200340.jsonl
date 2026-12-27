@@ -1,0 +1,8 @@
+{"kind": "arm", "board": {"armed": true, "mode": "stop", "axes": [0, 0], "reason": ""}, "t": 1798113820.546}
+{"kind": "sample", "t": 1798113820.966, "st": "preview", "p": [1.896, 3.155], "th": -1.01, "v": 0.009, "w": -0.451, "bl": false, "ai": "wait", "att": 6, "path": 4, "gd": 0.255, "rpm": -18.0, "yaw": 16.8, "mode": "stop", "esc": false, "rev": false, "wait": false}
+{"kind": "click", "button": "启动自主移动", "t": 1798113820.966}
+{"kind": "sample", "t": 1798113821.099, "st": "preview", "p": [1.903, 3.144], "th": -1.0, "v": 0.06, "w": -0.449, "bl": false, "ai": "wait", "att": 6, "path": 3, "gd": 0.244, "rpm": 6.0, "yaw": -2.9, "mode": "auto", "esc": false, "rev": false, "wait": false}
+{"kind": "sample", "t": 1798113821.188, "st": "preview", "p": [1.91, 3.133], "th": -0.98, "v": 0.06, "w": -0.449, "bl": false, "ai": "wait", "att": 6, "path": 3, "gd": 0.234, "rpm": 25.0, "yaw": -46.5, "mode": "auto", "esc": false, "rev": false, "wait": false}
+{"kind": "status", "frm": "preview", "to": "blocked", "t": 1798113821.309}
+{"kind": "sample", "t": 1798113821.309, "st": "blocked", "p": [1.935, 3.129], "th": -0.89, "v": 0, "w": 0, "bl": false, "ai": "wait", "att": 6, "path": 0, "gd": 0.231, "rpm": 25.0, "yaw": -46.5, "mode": "auto", "esc": false, "rev": false, "wait": false}
+{"kind": "page_lock", "reason": "状态不是preview: blocked", "t": 1798113821.309}

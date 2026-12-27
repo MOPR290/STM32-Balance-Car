@@ -16,6 +16,7 @@
 #include "SpeedLoop.h"
 #include "Attitude.h"
 #include "Balance.h"
+#include "LC.h"						//LC 二进制协议（雷达侧 ESP32 下发速度/转向）
 
 /*OLED和LED测试*/
 /*下载此段程序后，OLED屏幕上会显示一些测试内容，STM32板载的LED会以1s为周期闪烁*/
@@ -64,53 +65,24 @@ int main(void)
 /*    Te:一阶系统i(t)=Iss*(1-e^(-t/τ))，电流升到稳态63.2%所用的时间就是τ=L/R*/
 
 /*==============================================================================
-  本项目：07D-陀螺仪转向环（在 07C-互补滤波测速 基础上，只改转向环）
+  07D-陀螺仪转向环（最终版）
 
-  目标：把转向环的反馈量从"左右轮差速 rpm"换成"Z 轴偏航角速度"，并统一换算成
-        单位 deg/s（内部 0.1°/s 定点）。转向环因此从 50ms 提到 1ms：陀螺 2kHz
-        采样、2ms 低通，1ms 一拍直接闭环，不再受 50ms 编码器窗口与打滑影响。
-
-  环路（四级串级 + 一条转向并联支路，周期由内到外递增）：
-      · 电流环 20kHz（02 已完成，参数不动，视为理想电流源）
-      · 角速度环 1ms PI：ωref - ω --PI--> 电流指令 mA（ω 就是 OLED 的 GX）
-      · 校正级  1ms 两拍：角速度环输出 --滞后(3Hz、−45°)--> --超前(0.5Hz、+45°)--> 限幅
-                         状态随 PidRate.FirstRun 清零，两级都在 ±BAL_CUR_MAX 限幅之前
-      · 角度环   1ms P ：θref - θ --P--> 目标角速度 ωref
-      · 速度环  50ms PI：输出目标俯仰角 θref，1ms 低通 τ=16ms 后限幅 ±10°
-      · 位置环  50ms PD：位置误差 mm --PD--> 倾角指令，与速度环输出并联叠加，
-                         合成后再钳到 ±BAL_SPD_OUT_MAX；停机/倒地时误差清零
-                         符号与主路一致（前倾为正给正电流）
-      · 转向环   1ms PI：偏航角速度目标/实测（0.1°/s，右转为正） --PI--> 差动电流 ΔI，
-                         与直立环并联合成 CurRefL=I+ΔI、CurRefR=I-ΔI
-      采样：IMU 2kHz 读取 + 每轴 2ms 一阶低通，姿态解算仍 1kHz 消费最新值
-
-  极性（全线统一，详见 Balance.h 的符号链）：
-      俯仰角前倾为正、速度向前为正、电流为正 = 车轮前转；
-      前倾 θ>0 → 角度环给负的 ωref → 要求 GX<0 → 角速度环输出正电流 → 回正；
-      右摇杆向右 → 目标偏航角速度为正（右转）→ ΔI 为正 → 左快右慢 → 车向右转
-
-  已实现：
-      · Hardware/Attitude.c —— 新增 Att_YawRaw：GZ 减零偏，陀螺LSB；
-                              K1 零偏校准同时校准偏航陀螺
-      · Hardware/Balance.c —— YawRate_FromGyro() 把 GZ 换成 0.1°/s（右转为正）；
-                              YawLoop_Update() 1ms PI，输出差动电流 ΔI
-      · OLED 直立页：状态 + 实测/目标俯仰 + 目标/实测偏航角速度（°/s）
-                     + 共模/差动电流 + 转速
-      · 蓝牙格式 [pid,名称,数值]，数值为物理值×1000（Q1000）；
-                     转向环短名仍为 tkp/tki，也接受 ykp/yki
-      · 串口示波帧：俯仰角 + 偏航目标/实测 + 共模电流 + 差动电流 + 左轮实测电流
-      · 倒地保护：|θ|>40° 自动停机；使能瞬间清积分，停机走短路制动
-
-  与 07C 的差别（只动转向环这一处，其余参数与逻辑不动）：
-      · 转向环反馈：SpdActL-SpdActR（rpm，50ms）→ Att_YawRaw（GZ，1ms）；
-      · 转向环周期：50ms → 1ms；目标量纲：rpm 差速 → 0.1°/s 偏航角速度；
-      · Attitude 增加 Att_YawRaw / Att_OffsetYaw，校准流程多累加一路 GZ；
-      · Serial 右摇杆映射：±150rpm → ±120.0°/s；
-      · tkp/tki 数值按新量纲重填（0.200 / 0.002），不能沿用 07C 的 0.610 / 0.488。
-
-  角度约定：-32768~32767 ↔ -180~+180°，1 LSB = 360/65536 = 0.0054932°
-            显示与串口统一用 0.1° 整数（Att_ToDeg10）
-  偏航约定：内部 0.1°/s 整数（deg10/s），右转为正；OLED 显示成 °/s 一位小数
+  控制结构（由内到外）：
+      · 电流环   20kHz PI
+      · 角速度环 1ms PI，输出经 1.32Hz/−45° 滞后 + 0.5Hz/60° 超前校正
+      · 角度环   1ms P
+      · 速度环   50ms PI，输出经 1ms 低通（τ=16ms）后限幅 ±10°
+      · 位置环   50ms PD，与速度环输出并联后限幅 ±10°
+      · 转向环   1ms PI，Z轴偏航角速度反馈，目标 ±200.0°/s，差动电流 ±600mA
+  采样与通信：IMU 2kHz 采样、2ms 一阶低通，姿态解算 1kHz；OLED 直立页显示
+             俯仰、偏航、电流和转速；支持蓝牙 [pid,名称,数值] 调参。
+  安全：|θ|>40° 倒地保护；低速且车轮超速时车被拿起保护；停机短路制动。
+  自校准：低速 |速度指令|<100rpm 时，机械中值在 ±2° 内扰动观察自校准。
+  极性：前倾为正、前进为正、电流正为车轮前转；前倾→负 ωref→正电流→回正；
+        右转→正 ΔI→左轮快、右轮慢。
+  角度约定：-32768~32767 ↔ -180~+180°，1 LSB=360/65536=0.0054932°；
+            显示与串口用 0.1° 整数（Att_ToDeg10）。
+  偏航约定：内部 0.1°/s 整数（deg10/s），右转为正；OLED 显示 °/s 一位小数。
 ==============================================================================*/
 
 /*---------------- 菜单状态 ----------------*/
@@ -121,6 +93,20 @@ int main(void)
 #define MENU_CUR_CTRL		4			//电流闭环控制，两轮共用一条指令
 #define MENU_ATT			5			//俯仰角解算：三路角度观测 + 零偏标定，不驱动电机
 #define MENU_BAL			6			//直立环 + 速度环串级，驱动电机
+
+/*---------------- 车被拿起保护 ----------------*/
+#define PICKUP_CMD_RPM		100		//速度指令绝对值小于此值才启用保护
+#define PICKUP_SPD_RPM		1000		//任一车轮实测转速绝对值大于此值即判断为被拿起/飞车
+
+/*---------------- 机械中值自动校准（扰动观察） ----------------*/
+#define MECH_CAL_CENTER_LIMIT_LSB	364		//±2° = 2×65536/360 ≈ 364 角度LSB
+#define MECH_CAL_CMD_MAX_RPM		100		//仅低速 |速度指令|<100rpm 时校准
+#define MECH_CAL_SETTLE_SAMPLES		20		//每次扰动后先等 20×50ms=1s
+#define MECH_CAL_WIN_SAMPLES		20		//观察 20×50ms=1s 的 |速度误差| 平均
+#define MECH_CAL_STEP_LSB			18		//初始扰动步长 0.1°
+#define MECH_CAL_STEP_MIN_LSB		2		//最小步长 ≈0.011°
+#define MECH_CAL_EPS_SUM			4		//平均误差变化小于 0.2rpm 视为无变化
+#define MECH_CAL_MIN_COST_SUM		10		//平均误差 ≤0.5rpm 视为已足够小，暂停扰动
 
 /*---------------- 测量用常量 ----------------*/
 #define VBAT_V			12.6f		//供电电压，按占空比折算电枢平均电压
@@ -161,7 +147,27 @@ volatile int16_t AccRaw[3], GyroRaw[3];		//ISR写入、主循环读取，必须�
 volatile int16_t CurRefL, CurRefR;			//电流指令，mA（角速度环写）
 volatile int16_t CurActL, CurActR;			//本拍实测电流，mA
 volatile int16_t CurDutyL, CurDutyR;		//本拍输出，CCR
-volatile int16_t CurFfL, CurFfR;			//反电动势前馈，CCR
+volatile int16_t CurFfL, CurFfR;			//角速度误差前馈，CCR（直接叠加到两路CCR，即平均CCR）
+
+/*---- 角速度误差前馈自适应（5ms 采样并每 5ms 更新系数，见 RateFf_Update）----*/
+#define AFF_SAMPLE_DIV	5		//采样分频：1ms 节拍 / 5 = 5ms 采一次角速度
+#define AFF_WIN_LEN		1		//评估窗口长度：1 点 = 5ms，即 Kff 每 5ms 更新一次
+#define AFF_WARM_WIN	200		//使能后预热窗口数：200 × 5ms = 1s，只统计不评估
+#define AFF_KFF_MAX		500		//前馈系数上限，0.01CCR/dps（=5.00）
+#define AFF_KFF_STEP	50		//初始试探步长，0.01CCR/dps（=0.50）
+#define AFF_KFF_STEP_MIN 10		//反向衰减后的最小步长，0.01CCR/dps（=0.10）
+#define AFF_ERR_EPS		57		//0.5°/s 死区（角速度陀螺LSB，1LSB=8.75mdps）
+#define AFF_CCR_MAX		1800	//前馈输出限幅 ±1800CCR，给电流环PI留半量程
+static int16_t AffKff;				//当前前馈系数，0.01CCR/dps（0~500，初始0）
+static int16_t AffStep;				//当前试探步长，0.01CCR/dps（反向时减半，最小10）
+static int16_t AffBestKff;			//本轮基准（最优）系数
+static int16_t AffBestErr;			//基准系数对应的窗口最大误差，角速度陀螺LSB
+static int16_t AffWinMax;			//本窗口内最大 |ωact-ωref|，角速度陀螺LSB
+static int8_t  AffDir;				//试探方向 +1/-1
+static uint8_t AffWinCnt;			//窗口内样本计数
+static uint8_t AffWarm;				//使能后丢弃的预热窗口数
+static uint8_t AffInited;			//1=已记录基准误差
+static uint8_t AffDiv;				//5ms 采样分频计数（1ms 节拍累加）
 MyPID_t PidCurL, PidCurR;				//两轮电流环 PID 状态（CurrentLoop 中断里要用，不能 static）
 
 /*---- 角度环 P（1ms，TIM1 中断里跑）：θref - θ --> ωref ----*/
@@ -187,7 +193,23 @@ static int16_t PosCmdRaw;					//位置环输出，角度LSB，50ms刷新
 volatile int16_t BalYawRef;					//目标偏航角速度，0.1°/s（右摇杆，右转为正）
 volatile int16_t BalYawAct;					//实测偏航角速度，0.1°/s（GZ 换算，右转为正）
 volatile int16_t BalYawCmd;					//差动电流，mA（转向环输出，加左轮减右轮）
+static uint8_t LcOwned;						//1=当前速度/转向目标由 LC 指令驱动（掉线超时后回零）
+static volatile int16_t BalSpdAct;				//实测车速 rpm（左右轮平均 + IMU 切向修正，50ms 刷新，LC 遥测用）
+volatile uint8_t BalLift;						//1=车被拿起保护触发并已停机
+volatile int16_t BalMechCenter = BAL_MECH_CENTER;	//运行时机械中值，角度LSB，初值 BAL_MECH_CENTER
+
+/*---- 机械中值自动校准状态（扰动观察）----*/
+static int16_t MechBestCenter = BAL_MECH_CENTER;	//当前找到的最优机械中值
+static int32_t MechBestCostSum;					//最优值对应的1s |速度误差| 累加和
+static int32_t MechCostSum;						//当前观察窗内的 |速度误差| 累加和
+static volatile int16_t MechLastCostAvg;		//最近一次1s平均 |速度误差|，rpm
+static int16_t MechStep = MECH_CAL_STEP_LSB;	//当前扰动步长，角度LSB
+static int8_t  MechDir = 1;						//当前扰动方向 +1/-1
+static uint8_t MechInited;						//1=已建立基线
+static uint8_t MechPhase;						//0=建立阶段，1=观察阶段
+static uint8_t MechPhaseCnt;					//当前阶段已过50ms拍数
 static MyPID_t PidYaw;						//转向环 PI 参数
+static void MechCal_Stop(void);				//机械中值校准状态复位（实现见后）
 volatile uint16_t ISRTime;					//ISR退出时的TIM1计数值，即ISR占用时间（us）
 volatile uint8_t ISRError;					//ISR超时标志，1表示本次ISR执行超过1ms
 volatile uint16_t CurSampleBuf_L[100],CurSampleBuf_R[100];
@@ -319,6 +341,8 @@ void Menu_Enter(uint8_t State)
 		SpdRefR = 0;
 		BalYawRef = 0;						//转向目标也归零，避免上一页残留的摇杆值
 		Balance_SetEnable(0, &PidSpd, &PidYaw);
+		BalLift = 0;
+		MechCal_Stop();
 	}
 }
 
@@ -364,55 +388,31 @@ int main(void)
 	SpeedLoop_Init();		//速度页的速度环初始化：测速变量、两轮PI积分器清零
 	Balance_Init();			//直立环初始化：默认停机，必须在Timer之前
 
-	/*========== 四环 PID 参数：全部在这里填数字，模块内不再有增益宏 ==========
-	  Q12：结构体里存的是 物理值×4096（Q1000 ÷1000 即物理值，Q12 = Q1000×4096/1000）
-	  电流环：Kp 0.6943 CCR/mA、Ki·Ts 0.0384 CCR/mA每拍，输出限幅 ±3600CCR（满占空比）
-	          按相位裕度 90° 重配：Kp=2.430V/A、Ki=2686/s，零点 176Hz、穿越 250Hz，
-	          GM 27.3dB；1A 阶跃无过冲、2% 调节 3.85ms；Q12 为 2844、157
-	  角度环：Kp [陀螺LSB/角度LSB]，纯 P（KdQ=0），输出限幅 ±BAL_RATE_MAX
-	  角速度环：Kp [mA/陀螺LSB]、Ki·Ts [mA/陀螺LSB每拍]，输出限幅 ±1200mA
-	  速度环：Kp [角度LSB/rpm]、Ki·Ts（Ts=50ms），输出限幅 ±1820（±10°）
-	  转向环：Kp [mA/(0.1°/s)]、Ki·Ts（Ts=1ms），输出限幅 ±BAL_YAW_CUR_MAX(600mA)
-	          ★ 量纲与 07C 不同：07C 是 mA/rpm（差速），不能照搬 tkp/tki 数值
-	  位置环：Kp [角度LSB/mm]、Kd [角度LSB/mm(ΔE)]，输出限幅 ±1820（±10°）
-	  ★ 07 定稿值（12-11 四次微调后实测最佳），左边是物理值、右边是这个数的实际含义：
-	      akp  0.786  角度误差 1 LSB 给 0.786 陀螺LSB 目标角速度；40° 内不饱和
-	      rkp  0.110  角速度误差 1 LSB 给 0.110 mA
-	      rki  0.0012 每拍再叠 0.0012 mA/LSB ⇒ Ti = rkp/(rki/Ts) = 0.11/1.22 = 90ms
-	      vkp  9.000  速度误差 1rpm 给 9 角度LSB（0.049°），202rpm 顶满 ±10°
-	      vki  0.250  每 50ms 再叠 0.25 LSB/rpm ⇒ Ti = 9/(0.25/0.05) = 1.8s
-	      tkp  0.200  偏航角速度误差 0.1°/s 给 0.200 mA；满杆 120°/s 给 240mA（上限 40%）
-	      tki  0.002  每 1ms 再叠 0.002 mA/(0.1°/s) ⇒ Ti = 0.200/(0.002/0.001) = 100ms
-	      poskp 0.488 位置误差 1mm 给 0.488 角度LSB（0.0027°），约 2mm 才出 1 LSB
-	      poskd 0.366 位置误差每变化 1mm 再补 0.366 角度LSB，Kd/Kp=0.75
-	  ★ vkp=9 时速度环是"饱和输出 + 低通摊斜坡"：起步误差远大于 202rpm，条件抗饱和
-	    冻结积分，vki 只在误差落进 202rpm 以内才真正起作用；饱和期间增益由低通决定。
-	  ★ 转向环 Ti 100ms，比速度环快 18 倍：反馈换成 1ms 的陀螺后，积分要吃掉
-	    陀螺零偏残差与轮速差引起的稳态偏差。先按 tkp 0.200 / tki 0.002 上板，
-	    若转向响应慢就加 tkp，若停车直线时左右慢摆就减 tkp，若稳态有固定偏差再加 tki。
-	    轮距与绕 Z 惯量未实测，这两个数只是保守初值，见 README 调参一节。
-	  ★ 位置环增益只有老项目（2 与 1.5 角度LSB/mm）的 1/4，Kd/Kp 保持老项目的 0.75：
-	    0.488/0.366 为四次微调值（历次 2.000/3.000 → 0.977/0.732 → 0.488/0.366）；
-	    位置环只负责几秒尺度的慢漂移，快动作交给速度环；
-	    代价是 Kp<0.5 后 E 按整 mm 截断，位置保持死区约 ±2mm（见 README）。
-	  下面填的是 Q12，由 Q1000 换算（×4096/1000 后四舍五入）：
-	      786→3219、110→450、1.2→5、9000→36864、250→1024
-	      200→819（tkp）、2→8（tki）、488→2000、366→1500、100→410
+	/*========== PID 参数（Q12，当前 07D 代码） ==========
+	  电流环  Kp=2844,  KiTs=157,   输出 ±3600CCR
+	  位置环  Kp=3000,  Kd=10500,   输出 ±1820（±10°）
+	  速度环  Kp=72000, KiTs=712,   输出 ±1820（±10°）
+	  角度环  Kp=18000,             输出 ±BAL_RATE_MAX（±90°/s）
+	  角速度环 Kp=113,  KiTs=1,     输出 ±1200mA
+	  转向环  Kp=819,   KiTs=8,     输出 ±600mA
+	  Q12 原码；改参数时同步修改本表与下方 MyPID_Init。
 	========================================================================*/
-	MyPID_Init(&PidCurL,  2844,  157,  0,    3600, 12);			//左轮电流环 PI，PM=90°（Kp=2.430 Ki=2686）
-	MyPID_Init(&PidCurR,  2844,  157,  0,    3600, 12);			//右轮电流环 PI，PM=90°（Kp=2.430 Ki=2686）
-	MyPID_Init(&PidAng,   20000, 0,    0,    BAL_RATE_MAX,  12);	//角度环 P，akp=4.883（KdQ 置 0）
-	MyPID_Init(&PidRate,  113,   1,    0,    BAL_CUR_MAX,   12);	//角速度环 PI，rkp=0.0276 rki=0.000244
-	MyPID_Init(&PidYaw,   819,   8,    0,    BAL_YAW_CUR_MAX, 12);	//转向环 PI，tkp=0.200 tki=0.002（1ms）
-	MyPID_Init(&PidSpd,   36764, 1024, 0,    BAL_SPD_OUT_MAX, 12);	//速度环 PI，vkp=8.975 vki=0.250，输出限幅 ±10°
-	MyPID_Init(&PidPos,   2000,   0,    1500, BAL_SPD_OUT_MAX, 12);	//位置环 PD，poskp=0.488 poskd=0.366（每mm给0.49/0.37角度LSB）
+	MyPID_Init(&PidCurL,  2844,  157,  0,    3600, 12);			//左轮电流环 PI
+	MyPID_Init(&PidCurR,  2844,  157,  0,    3600, 12);			//右轮电流环 PI
+	MyPID_Init(&PidAng,   18000, 0,    0,    BAL_RATE_MAX,  12);	//角度环 P
+	MyPID_Init(&PidRate,  113,   1,    0,    BAL_CUR_MAX,   12);	//角速度环 PI
+	MyPID_Init(&PidYaw,   819,   8,    0,    BAL_YAW_CUR_MAX, 12);	//转向环 PI
+	MyPID_Init(&PidSpd,   72000, 1024,  00,    BAL_SPD_OUT_MAX, 12);	//速度环 PI（±10°）
+	MyPID_Init(&PidPos,   3000,   0,    10500, BAL_SPD_OUT_MAX, 12);	//位置环 PD（±10°）
 	Serial_Init();			//USART1（PA9/PA10）9600，示波帧走TXE中断，可收摇杆包
+	LC_Init();				//LC 接收状态机清零（雷达侧 ESP32 下发速度/转向）
 	CurAvg_Reset();			//滑动平均缓冲区用当前读数填满，避免上电后100ms内平均值偏小
 
 	Timer_Init();			//定时器初始化，1ms定时中断一次（放在最后，保证前面模块都就绪）
 
 	while (1)
 	{
+		LC_Service();				//把待发的 LC 回执交给串口（上一帧没发完就下一圈再试）
 		OLED_Clear();				//先清显存，避免上一次的长字符串留下残影
 
 		KeyNum = Key_GetNum();		//获取键码，松手瞬间返回一次
@@ -422,8 +422,8 @@ int main(void)
 		  "100\r\n" 就是目标100rpm，分辨率1rpm、无死区、不乘9
 		格式一（后查，兼容手机App）：[joystick,LH,LV,RH,RV]，LV/RH是±100百分比
 		直立页例外：摇杆只改目标速度与转向，**不切界面**——一切界面 BalEn 就被清零，
-		          车会直接拍地。LV 满量程映射到 ±MAX_SPEED_RPM（±400rpm），
-		          RH 满量程映射到 ±BAL_YAW_SPD_MAX（±120.0°/s 偏航角速度）。
+		          车会直接拍地。LV 满量程映射到 ±MAX_SPEED_RPM（±450rpm），
+		          RH 满量程映射到 ±BAL_YAW_SPD_MAX（±200.0°/s 偏航角速度）。
 		其余界面收到指令仍会切进速度界面并使能速度环；
 		注意这会打断正在进行的零点校准，校准期间别连上位机*/
 		{
@@ -506,6 +506,47 @@ int main(void)
 			}
 		}
 
+		/*---------------- LC 二进制协议（雷达侧 ESP32 → STM32） ----------------*/
+		/*只在直立页且直立环已运行时接管：速度轴 ±100 → ±400rpm（1.361m/s），
+		  转向轴 ±100 → ±57.3°/s（右转为正），并原样回类型 3 回执。
+		  未使能时不接管也不回执，上位机侧显示“等待双端零速确认”*/
+		{
+			int8_t LcSpd, LcTurn;
+			uint32_t LcSeq;
+			if (LC_TakeCmd(&LcSpd, &LcTurn, &LcSeq))
+			{
+				if (MenuState == MENU_BAL && BalEn)
+				{
+					SpdRefL = (int16_t)((int32_t)LcSpd * LC_SPD_FULL_RPM / 100);
+					SpdRefR = SpdRefL;
+					BalYawRef = (int16_t)((int32_t)LcTurn * LC_YAW_FULL_DEG10 / 100);
+					LC_SendReply(LcSeq, LcSpd, LcTurn);
+					LcOwned = 1;
+				}
+			}
+			if (LcOwned && !LC_IsActive())
+			{
+				/*超过 LC_ACTIVE_MS 没收到有效 CMD（A 板/无线掉线）：目标回零，防止保持最后指令*/
+				if (MenuState == MENU_BAL && BalEn)
+				{
+					SpdRefL = 0;
+					SpdRefR = 0;
+					BalYawRef = 0;
+				}
+				LcOwned = 0;
+			}
+		}
+
+		/*---------------- LC 遥测：把实测车速/偏航/俯仰发回上位机网页 ----------------*/
+		/*只在直立页已使能且 LC 活跃时发（kind=6，10Hz 内部节流）；发的是编码器+IMU 的
+		  实测值，不是下发的目标值*/
+		if (MenuState == MENU_BAL && BalEn && LC_IsActive())
+		{
+			LC_SendTelemetry((int16_t)((int32_t)BalSpdAct * 10), BalYawAct,
+			                 (int16_t)(Att_ToDeg10(BalTheta) * 10),
+			                 (uint8_t)((BalEn ? 1 : 0) | (BalFall ? 2 : 0)));
+		}
+
 		/*---------------- 按键处理：只处理当前菜单对应的按键 ----------------*/
 		switch (MenuState)
 		{
@@ -556,12 +597,15 @@ int main(void)
 					if (BalEn)
 					{
 						Balance_SetEnable(0, &PidSpd, &PidYaw);	//停止：清指令并短路制动
+						MechCal_Stop();
 						PosErr_um = 0;								//位置基准重新归零，下次启动不从旧误差起算
 						PosCmdRaw = 0;
 					}
 					else if (IMUOK)
 					{
 						Balance_SetEnable(1, &PidSpd, &PidYaw);	//启动：清速度/转向积分、清指令后闭环
+						BalLift = 0;
+						MechCal_Stop();
 						MyPID_Reset(&PidRate);						//角速度环积分也要清，否则一使能就踢一脚
 						MyPID_Reset(&PidAng);
 						MyPID_Reset(&PidPos);						//位置环首拍不出假微分
@@ -709,6 +753,7 @@ int main(void)
 			/*状态 + 架构标记：四级串级（速度/位置/角度/角速度）+ 转向并联支路
 			  + 1ms 陀螺转向环。增益全部靠蓝牙回读，屏幕让位给实测数据。*/
 			if (BalEn)			{OLED_Printf(0, 0, OLED_6X8, "RUN  GyroYaw");}
+			else if (BalLift)	{OLED_Printf(0, 0, OLED_6X8, "LIFT GyroYaw");}
 			else if (BalFall)	{OLED_Printf(0, 0, OLED_6X8, "FALL GyroYaw");}
 			else				{OLED_Printf(0, 0, OLED_6X8, "STOP GyroYaw");}
 
@@ -727,6 +772,24 @@ int main(void)
 			/*共模电流（直立环）与差动电流（转向环），mA*/
 			OLED_Printf(0, 24, OLED_6X8, "I%+05d YI%+05d", BalCurCmd, BalYawCmd);
 			OLED_Printf(0, 32, OLED_6X8, "Spd%+04d Act%+04d", SpdRefL, SpdActL);
+
+			/*ESP32 链路状态：OK=500ms 内收到过有效 CMD，--=没收到；
+			  R=收到的 CMD 帧数，T=已发出的类型 3 回执数（两数都涨说明双向通）*/
+			OLED_Printf(0, 40, OLED_6X8, "ESP32 %s R%04u T%04u",
+			            LC_IsActive() ? "OK" : "--", LC_GetRxCount(), LC_GetTxCount());
+
+			/*角速度误差前馈：Kff 当前系数（0.01CCR/dps，0~5.00 显示 d.dd），FF 本拍前馈量（CCR）*/
+			OLED_Printf(0, 48, OLED_6X8, "Kf%d.%02d FF%+05d", AffKff / 100, AffKff % 100, CurFfL);
+
+			/*机械中值自动校准：当前中值(0.01°) + 最近1s平均|速度误差|(rpm)*/
+			{
+				int32_t m   = (int32_t)BalMechCenter;
+				int32_t ma  = (m < 0) ? -m : m;
+				int32_t m100 = (ma * 36000 + 32768) / 65536;		//角度LSB → 0.01°
+				OLED_Printf(0, 56, OLED_6X8, "Mch%c%02d.%02d E%03d",
+				            (m < 0) ? '-' : '+', (int)(m100 / 100), (int)(m100 % 100),
+				            MechLastCostAvg);
+			}
 		}
 		else if (MenuState == MENU_ATT)
 		{
@@ -816,12 +879,240 @@ int main(void)
 			OLED_Printf(0, 56, OLED_6X8, "K4:Save And Quit");
 		}
 
-		/*示波帧三列：实际俯仰角(0.01°)、BalYawAct(0.1°/s)、左轮实际电流(mA)*/
-		printf("[plot,%d,%d,%d]", Att_ToDeg10(BalTheta)*10, BalYawAct, CurActL);
+		/*示波帧三列：实际俯仰角(0.01°)、BalYawAct(0.1°/s)、左轮实际电流(mA)
+		  LC 活跃时串口让给 LC 回执（9600 带宽不够两者共存），示波帧暂停*/
+		if (!LC_IsActive())
+		{
+			printf("[plot,%d,%d,%d]", Att_ToDeg10(BalTheta)*10, BalYawAct, CurActL);
+		}
 
 		/*OLED更新*/
 		OLED_Update();
 	}
+}
+
+/**
+  * 函    数：角速度误差前馈复位
+  * 参    数：无
+  * 返 回 值：无
+  * 说    明：停机时调用，系数回到初值 0，清空窗口与试探状态，
+  *           下次使能从零重新试错；同时清两路前馈 CCR，避免停机后残留在电流环输出上
+  */
+static void RateFf_Reset(void)
+{
+	AffKff     = 0;
+	AffStep    = AFF_KFF_STEP;
+	AffBestKff = 0;
+	AffBestErr = 0;
+	AffWinMax  = 0;
+	AffDir     = 1;
+	AffWinCnt  = 0;
+	AffWarm    = AFF_WARM_WIN;
+	AffInited  = 0;
+	AffDiv     = 0;
+	CurFfL     = 0;
+	CurFfR     = 0;
+}
+
+/**
+  * 函    数：角速度误差前馈自适应，5ms 采样并更新一拍
+  * 参    数：RateRef 目标俯仰角速度，陀螺LSB
+  * 参    数：RateAct 实测俯仰角速度，陀螺LSB
+  * 返 回 值：无，直接写 CurFfL / CurFfR（CCR）
+  * 说    明：平均 CCR += Kff × (ωact − ωref)，ω 换算成 dps（1陀螺LSB = 8.75mdps）。
+  *           Kff ∈ [0,5.00] CCR/dps（内部 0.01 单位 0~500），使能时从 0 开始，由小车自己试错：
+  *           每 5ms 采一次角速度，直接用本样本 |ωact − ωref| 评估，Kff 每 5ms 更新一次：
+  *             误差比基准小 → 接受当前系数，沿原方向继续步进；
+  *             误差比基准大 → 回退到基准系数并反向，步长减半（最小0.10）；
+  *             落在 ±0.5°/s 死区内 → 保持并继续同方向试探；
+  *           到 0 或 5.00 边界就折返。使能后预热 1s（AFF_WARM_WIN 个 5ms 窗口）只统计不评估，等车体站稳。
+  */
+static void RateFf_Update(int16_t RateRef, int16_t RateAct)
+{
+	int32_t Err = (int32_t)RateAct - (int32_t)RateRef;
+	int32_t Mag = (Err < 0) ? -Err : Err;
+	int32_t Ff;
+	int32_t Next;
+
+	if (Err >  10286)	{Err =  10286;}		//±90°/s 钳位（同 BAL_RATE_MAX），保证下面乘法不溢出
+	if (Err < -10286)	{Err = -10286;}
+
+	if (Mag > AffWinMax)	{AffWinMax = (int16_t)Mag;}
+
+	AffWinCnt ++;
+	if (AffWinCnt >= AFF_WIN_LEN)
+	{
+		AffWinCnt = 0;
+		if (!AffInited)
+		{
+			if (AffWarm > 0)
+			{
+				AffWarm --;				//预热窗口：只清最大值，不评估
+			}
+			else
+			{
+				AffInited  = 1;
+				AffBestErr = AffWinMax;	//Kff=0 时的基准误差
+				AffBestKff = AffKff;
+				AffDir     = 1;
+				AffKff     = AffStep;	//第一次试探：+20
+			}
+		}
+		else
+		{
+			if (AffWinMax + AFF_ERR_EPS < AffBestErr)
+			{
+				AffBestErr = AffWinMax;	//变好：接受当前系数
+				AffBestKff = AffKff;
+			}
+			else if (AffWinMax > AffBestErr + AFF_ERR_EPS)
+			{
+				AffKff = AffBestKff;	//变差：回退到基准系数
+				AffDir = (int8_t)(-AffDir);
+				AffStep = AffStep / 2;	//步长减半，越试越细
+				if (AffStep < AFF_KFF_STEP_MIN)	{AffStep = AFF_KFF_STEP_MIN;}
+			}
+			/*下一步试探；到 0 或 360 边界就折返*/
+			Next = (int32_t)AffKff + (int32_t)AffDir * AffStep;
+			if (Next > AFF_KFF_MAX || Next < 0)
+			{
+				AffDir = (int8_t)(-AffDir);
+				Next = (int32_t)AffKff + (int32_t)AffDir * AffStep;
+				if (Next > AFF_KFF_MAX)	{Next = AFF_KFF_MAX;}
+				if (Next < 0)			{Next = 0;}
+			}
+			AffKff = (int16_t)Next;
+		}
+		AffWinMax = 0;
+	}
+
+	/*Kff(0.01CCR/dps) × Err(陀螺LSB) × 7/800 dps/LSB ÷ 100 → CCR*/
+	Ff = ((int32_t)AffKff * Err * 7) / 80000;
+	if (Ff >  AFF_CCR_MAX)	{Ff =  AFF_CCR_MAX;}
+	if (Ff < -AFF_CCR_MAX)	{Ff = -AFF_CCR_MAX;}
+	CurFfL = (int16_t)Ff;
+	CurFfR = (int16_t)Ff;
+}
+
+/**
+  * 函    数：机械中值自动校准停止/复位
+  * 说    明：离开低速校准条件或停机时调用。若已有基线，把当前机械中值回退到
+  *           已找到的最优值，避免把未观察完的试探值留在车上；校准状态清零。
+  *           下一轮低速时重新建立基线。机械中值本身（最优值）保留。
+  */
+static void MechCal_Stop(void)
+{
+	if (MechInited)	{BalMechCenter = MechBestCenter;}
+	MechInited   = 0;
+	MechPhase    = 0;
+	MechPhaseCnt = 0;
+	MechCostSum  = 0;
+	MechDir      = 1;
+	MechStep     = MECH_CAL_STEP_LSB;
+}
+
+/**
+  * 函    数：施加下一步扰动
+  * 说    明：在 BAL_MECH_CENTER 的 ±2° 范围内步进；到边界就折返。
+  */
+static void MechCal_ApplyStep(void)
+{
+	int32_t next = (int32_t)BalMechCenter + (int32_t)MechDir * (int32_t)MechStep;
+	int32_t minc = (int32_t)BAL_MECH_CENTER - MECH_CAL_CENTER_LIMIT_LSB;
+	int32_t maxc = (int32_t)BAL_MECH_CENTER + MECH_CAL_CENTER_LIMIT_LSB;
+
+	if (next > maxc || next < minc)
+	{
+		MechDir = (int8_t)(-MechDir);
+		next = (int32_t)BalMechCenter + (int32_t)MechDir * (int32_t)MechStep;
+		if (next > maxc)	{next = maxc;}
+		if (next < minc)	{next = minc;}
+	}
+
+	BalMechCenter = (int16_t)next;
+}
+
+/**
+  * 函    数：机械中值扰动观察，每50ms调用一次
+  * 参    数：refRpm  速度指令平均值，rpm
+  * 参    数：actRpm  速度环实测车速（已做IMU切向修正），rpm
+  * 说    明：只在 |refRpm|<100rpm 时运行。
+  *           每次改变机械中值后先等 1s（20×50ms）让环路建立，再用 1s 窗口
+  *           累加 20 个 50ms 的 |refRpm-actRpm|，用其累加和做扰动观察：
+  *             变好 → 接受当前中值，沿原方向继续；
+  *             变差 → 回退到最优中值，反向并步长减半（最小2LSB）；
+  *             在死区内 → 保持当前并继续同方向试探。
+  *           实际比较用20拍累加和（等价于平均值），MechLastCostAvg 仅用于显示。
+  */
+static void MechCal_Tick(int16_t refRpm, int16_t actRpm)
+{
+	int32_t err;
+	int32_t cost;
+
+	if (refRpm >= MECH_CAL_CMD_MAX_RPM || refRpm <= -MECH_CAL_CMD_MAX_RPM)
+	{
+		MechCal_Stop();
+		return;
+	}
+
+	if (MechPhase == 0)
+	{
+		MechPhaseCnt ++;
+		if (MechPhaseCnt >= MECH_CAL_SETTLE_SAMPLES)
+		{
+			MechPhase = 1;
+			MechPhaseCnt = 0;
+			MechCostSum = 0;
+		}
+		return;
+	}
+
+	err = (int32_t)refRpm - (int32_t)actRpm;
+	if (err < 0)	{err = -err;}
+	MechCostSum += err;
+	MechPhaseCnt ++;
+	if (MechPhaseCnt < MECH_CAL_WIN_SAMPLES)	{return;}
+
+	cost = MechCostSum;
+	MechLastCostAvg = (int16_t)((cost + MECH_CAL_WIN_SAMPLES / 2) / MECH_CAL_WIN_SAMPLES);
+
+	/*若误差已经很小（例如静止/离地、或已经接近最优），不再扰动，避免
+	  在代价平坦时把中值一路推到 ±2° 边界。*/
+	if (cost <= MECH_CAL_MIN_COST_SUM)
+	{
+		MechInited       = 1;
+		MechBestCostSum  = cost;
+		MechBestCenter   = BalMechCenter;
+		MechPhase        = 0;
+		MechPhaseCnt     = 0;
+		MechCostSum      = 0;
+		return;
+	}
+
+	if (!MechInited)
+	{
+		MechInited   = 1;
+		MechBestCostSum = cost;
+		MechBestCenter  = BalMechCenter;
+		MechDir      = 1;
+	}
+	else if (cost + MECH_CAL_EPS_SUM < MechBestCostSum)
+	{
+		MechBestCostSum = cost;				//变好：接受当前中值
+		MechBestCenter  = BalMechCenter;
+	}
+	else if (cost > MechBestCostSum + MECH_CAL_EPS_SUM)
+	{
+		BalMechCenter = MechBestCenter;		//变差：回退并反向
+		MechDir = (int8_t)(-MechDir);
+		MechStep = MechStep / 2;
+		if (MechStep < MECH_CAL_STEP_MIN_LSB)	{MechStep = MECH_CAL_STEP_MIN_LSB;}
+	}
+
+	MechCal_ApplyStep();
+	MechPhase    = 0;
+	MechPhaseCnt = 0;
+	MechCostSum  = 0;
 }
 
 void TIM1_UP_IRQHandler(void)
@@ -860,6 +1151,7 @@ void TIM1_UP_IRQHandler(void)
 		{
 			Key_Tick();			//调用按键模块的Tick函数，内部20ms采样一次
 			Serial_CmdTick();	//上位机指令保持计时，SER_CMD_TIMEOUT_MS=0时是空函数（无代码）
+			LC_Tick();			//LC 链路活跃计时递减（1ms）
 
 			/*转速平滑：50ms的实测转速是阶梯量，1ms一次的一阶平滑把它摊开，
 			  供20kHz电流环算反电动势前馈（时间常数8ms，远快于速度环）*/
@@ -887,7 +1179,7 @@ void TIM1_UP_IRQHandler(void)
 			  速度环指令低通 → 角度环 P（θ→ωref）→ 角速度环 PI（ω→电流）
 			  角速度吃 Att_GyroRaw（就是 OLED 上的 GX），两路先乘 BAL_TH_SIGN 统一极性*/
 			{
-				int32_t th   = (int32_t)BAL_TH_SIGN * (int32_t)Att_Pitch16 - BAL_MECH_CENTER;
+				int32_t th   = (int32_t)BAL_TH_SIGN * (int32_t)Att_Pitch16 - (int32_t)BalMechCenter;
 				int16_t gyro = (int16_t)((int32_t)BAL_TH_SIGN * (int32_t)Att_GyroRaw);
 
 				BalTheta = (int16_t)th;
@@ -946,6 +1238,21 @@ void TIM1_UP_IRQHandler(void)
 					BalCurCmd  = 0;
 					BalRateRef = 0;
 					BalYawCmd  = 0;			//停机时差动电流必须是 0，否则转向环状态残留
+					RateFf_Reset();		//停机时前馈系数与输出一起清零，下次使能从0试错
+				}
+			}
+
+			/*角速度误差前馈：1ms 节拍再 5 分频，即 5ms 采一次角速度，
+			  每个样本都按 |ωact − ωref| 自调一次 Kff（Kff 每 5ms 更新）；
+			  误差用角速度环同一路 gyro（BAL_TH_SIGN×Att_GyroRaw）减 BalRateRef；
+			  前馈量直接写 CurFfL/R，叠加到两路 CCR（即平均 CCR）*/
+			if (BalEn)
+			{
+				AffDiv ++;
+				if (AffDiv >= AFF_SAMPLE_DIV)
+				{
+					AffDiv = 0;
+					RateFf_Update(BalRateRef, (int16_t)((int32_t)BAL_TH_SIGN * (int32_t)Att_GyroRaw));
 				}
 			}
 
@@ -991,6 +1298,23 @@ void TIM1_UP_IRQHandler(void)
 				/*速度环：测速后做PI，输出直接写电流环目标；不使能时只测速*/
 				SpeedLoop_Update(EncL, EncR);
 
+				/*车被拿起/飞车保护：速度指令很小但车轮转速却很高，立即停机。
+				  使用 50ms 刷新后的 SpdActL/R；任一车轮超限都触发。*/
+				if (BalEn)
+				{
+					int16_t spdRefAvg = (int16_t)(((int32_t)SpdRefL + (int32_t)SpdRefR) / 2);
+
+					if (spdRefAvg > -PICKUP_CMD_RPM && spdRefAvg < PICKUP_CMD_RPM &&
+					    (SpdActL > PICKUP_SPD_RPM || SpdActL < -PICKUP_SPD_RPM ||
+					     SpdActR > PICKUP_SPD_RPM || SpdActR < -PICKUP_SPD_RPM))
+					{
+						BalLift = 1;
+						Balance_SetEnable(0, &PidSpd, &PidYaw);
+						PosErr_um = 0;
+						PosCmdRaw = 0;
+					}
+				}
+
 				/*直立页：速度环的输出不是电流而是倾角指令，走另一条路
 				  两者互斥——直立页里 SpeedLoop 是关的，速度页里 BalEn 是 0*/
 				if (BalEn)
@@ -1006,6 +1330,7 @@ void TIM1_UP_IRQHandler(void)
 					  修正后的值与位置误差共用，位移积分也按真实车速走*/
 					spdActAvg = (int16_t)((int32_t)spdActAvg +
 					                      (((int32_t)spdGyro * BAL_SPD_OMEGA_R_Q16) >> 16));
+					BalSpdAct = spdActAvg;		//留一份给主循环的 LC 遥测帧（实测车速）
 
 					/*位置误差：直接累加"目标位移-实际位移"的增量，不做双累加器
 					  1rpm 在 50ms 内走 π×65mm/60×0.05 = 170.17µm，Q10 定标*/
@@ -1024,6 +1349,16 @@ void TIM1_UP_IRQHandler(void)
 
 					/*转向环已搬到 1ms 分支：反馈量是 GZ 偏航角速度，不再用这里的
 					  50ms 编码器差速。50ms 分支只负责速度/位置/轮速修正*/
+
+					/*角速度误差前馈已搬到 1ms 分支内做 5ms 分频采样（见 1ms 分支上方），
+					  这样 Kff 每 5ms 就能按当前样本角速度误差更新一次*/
+
+					/*机械中值扰动观察：只看低速时的 |速度误差| 1s平均*/
+					MechCal_Tick(spdRefAvg, spdActAvg);
+				}
+				else
+				{
+					MechCal_Stop();
 				}
 
 			}

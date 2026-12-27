@@ -13,18 +13,17 @@
       1ms ：SpdCmdRaw --低通--> θref（±10°）
       1ms ：θref - θ --P---> ωref（陀螺LSB，±BAL_RATE_MAX）
       1ms ：ωref - ω --PI--> CurRef（mA，±1200）
-      1ms ：CurRef --滞后(3Hz,−45°)--> --超前(0.5Hz,+45°)--> CurRef'（±1200）
+      1ms ：CurRef --滞后(1.32Hz,−45°)--> --超前(0.5Hz,+60°)--> CurRef'（±1200）
       20kHz：电流环跟踪 CurRef'，当它是理想电流源
 
       1ms ：YawRef - YawAct --PI--> ΔI（±BAL_YAW_CUR_MAX）
       1ms ：CurRefL = CurRef + ΔI，CurRefR = CurRef - ΔI，合成后钳到 ±CL_REF_MAX
             转向环与直立环并联：只改两轮电流的"差"，不改"和"（总推力）
 
-  一之二、转向环为什么改成陀螺
-      07C 拿 50ms 的编码器差速做反馈：2.94rpm/计数、半窗延迟 25ms，
-      轮子一打滑，差速就与实际转向脱节。GZ 直接测车体绕竖直轴的角速度，
-      2kHz 采样、1ms 进环、分辨率 0.00875°/s，这才是转向环真正要控的量。
-      换成角速度后转向环从 50ms 提到 1ms，带宽不再被编码器窗口限制。
+  一之二、转向环为什么用陀螺反馈
+      编码器差速受 50ms 采样窗口和半窗延迟限制，分辨率约 2.94rpm/计数，
+      轮子一打滑还会与实际转向脱节。GZ 直接测车体绕竖直轴的角速度，
+      2kHz 采样、1ms 进环、分辨率约 0.00875°/s，更适合作为转向反馈。
 
   二、为什么速度环输出是"角度"而不是"电流"
       平衡车的行进靠"往哪边倒"实现：想往前走就先把重心前倾，车为了不倒
@@ -47,8 +46,9 @@
   五、校正级为什么串在角速度环输出之后
       角速度环是整条串级里最后一个"有相位滞后"的环节：PI 的积分在低频贡献 −90°，
       陀螺的一拍差分和 1ms 任务又各添一点延迟。超前级把这段相位提前买回来
-      （0.5Hz +45°），代价是 1Hz 以上增益被抬高；滞后级再把中高频压回去
-      （3Hz −45°，13Hz 以上到 1/α），两级串联后直流与高频增益都是 1。
+      （0.5Hz 处 +60°），代价是 1Hz 以上增益被抬高；滞后级中心降至约1.32Hz
+      （−45°，高频到1/α_lag）。超前 α=13.928，滞后 α=5.828，两级串联后
+      直流增益仍为1，高频增益为13.928/5.828≈2.39；3Hz 总增益约9.3dB。
       串在这一级而不是角度环之后，是因为它只该改内侧电流回路的相位：
       放到外面会把速度环、位置环一起卷进来，那两环的低频刚度就不再是 1:1。
 
@@ -58,7 +58,7 @@
       · 停机走短路制动：关电流环只是不写 CCR，硬件仍保持上次值
   ========================================================================*/
 
-/*增益不在这里：四个 MyPID_t 由 main 持有并填好数值，本文件只按形参用*/
+/*增益不在这里：各 MyPID_t 由 main 持有并填好数值，本文件只按形参用*/
 
 /*BalThetaRef / BalTheta / BalCurCmd / BalYawRef / BalYawAct / BalYawCmd
   的定义已移到 User/main.c*/
@@ -163,11 +163,12 @@ int16_t AngleLoop_Update(int16_t ThetaRef, int16_t ThetaAct, MyPID_t *Pid)
 	return (int16_t)u;
 }
 
-/*---------- 角速度环输出的一阶超前校正 ----------
+/*---------- 角速度环输出的一阶超前校正（07D 将最大超前提高到 60°） ----------
   C(s) = (1+sTz)/(1+sTp) = g∞ + (1-g∞)/(1+sTp)
-  零点 1.3013 rad/s（0.207Hz）、极点 7.5845 rad/s（1.207Hz），α=Tz/Tp=5.828，
-  在 f=0.5Hz 处给出 45° 超前、√α=2.41 倍增益；直流增益为 1，低频刚度不变，
-  高频顶到 5.83 倍（陀螺噪声、振动一并进来，由后面的滞后级压回去）。
+  保持最大超前频率 0.5Hz：α=(1+sin60°)/(1-sin60°)=13.9282，
+  零点 0.8418 rad/s（0.1340Hz）、极点 11.7246 rad/s（1.8660Hz），
+  在 f=0.5Hz 处给出 60° 超前、√α=3.732 倍增益；直流增益为 1，
+  高频顶到 13.928 倍（由滞后级压到 2.39 倍）。
   内部一阶低通用 Tustin 离散（Ts=1ms）：
       y[k] = y[k-1] + [A(x[k]+x[k-1]) - (1-B)y[k-1]] >> 12
   A = 1/(1+2Tp/Ts) = 0.003663、B = 0.992676 取 Q12；g∞、1-g∞ 也取 Q12。
@@ -175,10 +176,10 @@ int16_t AngleLoop_Update(int16_t ThetaRef, int16_t ThetaAct, MyPID_t *Pid)
   不会因为右移截断留下死区。
   校正放在 PID 限幅之前：PidRate 的 OutMaxQ 仍是 ±BAL_CUR_MAX，积分不被放大。
   ------------------------------------------------------------------*/
-#define LEAD_A_Q12		15			//一阶低通系数 A，Q12
-#define LEAD_OMB_Q12	30			//1-B，Q12（=A×2，低通稳态精确为 x）
-#define LEAD_GHF_Q12	23873		//高频增益 g∞=Tz/Tp=5.828，Q12
-#define LEAD_GDL_Q12	(-19777)	//1-g∞=-4.828，Q12
+#define LEAD_A_Q12		24			//一阶低通系数 A，Q12
+#define LEAD_OMB_Q12	48			//1-B，Q12（=A×2，低通稳态精确为 x）
+#define LEAD_GHF_Q12	57050		//高频增益 g∞=Tz/Tp=13.928，Q12
+#define LEAD_GDL_Q12	(-52954)	//1-g∞=-12.928，Q12
 
 static int32_t LeadY;				//一阶低通状态，Q12
 static int32_t LeadLastX;			//上一拍输入
@@ -204,18 +205,17 @@ static int32_t Lead_Update(int32_t x, uint8_t Reset)
 	return u;
 }
 
-/*---------- 角速度环输出的一阶滞后校正 ----------
-  C(s) = (1+sT1)/(1+sT2)，T1=21.975ms、T2=128.078ms，α=T2/T1=5.828，
-  与超前级用同一个 α，只是零极点反过来：极点在前、零点在后。
-  极点 1.243Hz、零点 7.243Hz，最大滞后点落在 3Hz：3Hz 处 −45°、0.414 倍，
+/*---------- 角速度环输出的一阶滞后校正（方案A：降低中心频率） ----------
+  C(s) = (1+sT1)/(1+sT2)，T1≈50.11ms、T2≈292.07ms，α=T2/T1=5.828，
+  极点 0.545Hz、零点 3.176Hz，最大滞后点 1.316Hz：−45°、0.414 倍，
   高频平台 1/α=0.1716（−15.3dB）。
-  与超前级串联后：直流增益仍为 1，0.5Hz 净 +27°、3Hz 净 −27°，
-  10Hz 只剩 1.22 倍、13Hz 1.14 倍，超前级在高频顶到 5.83 倍的噪声放大被彻底抵消。
+  与 60° 超前级串联后：0.5Hz 净 +26.4°，3Hz 净 −7.0°、总增益约 9.3dB；
+  高频总增益 13.928/5.828≈2.39。
   离散照抄超前级那套：Tustin + 单状态式 g∞'+(1-g∞')/(1+sT2)，g∞'=1/α。
   32 = 2×16、703+3393 = 4096，直流增益与低通稳态在整数域精确成立。
   ------------------------------------------------------------------*/
-#define LAG_A_Q12		16			//一阶低通系数 A=1/(1+2T2/Ts)，Q12
-#define LAG_OMB_Q12		32			//1-B，Q12（=A×2，低通稳态精确为 x）
+#define LAG_A_Q12		7			//一阶低通系数 A=1/(1+2T2/Ts)，Q12
+#define LAG_OMB_Q12		14			//1-B，Q12（=A×2，低通稳态精确为 x）
 #define LAG_GLF_Q12		703			//高频增益 1/α=0.1716，Q12
 #define LAG_GDL_Q12		3393		//1-1/α=0.8284，Q12
 
@@ -257,7 +257,7 @@ static int32_t Lag_Update(int32_t x, uint8_t Reset)
   *           实测角速度，所以调用前把 KdQ 临时置 0 屏蔽掉，改由本函数对 RateAct
   *           自己做一拍差分，符号取正：GX 增大（车往前倒得更快）→ 给正电流
   *           → 车轮前推 → GX 变小，与 P/I 两项的负反馈方向一致。
-  *           最后整体过滞后+超前两级校正（3Hz 处 −45°、0.5Hz 处 +45°），
+  *           最后整体过滞后+超前两级校正（1.32Hz 处 −45°、0.5Hz 处 +60°），
   *           再限幅返回。
   */
 int16_t RateLoop_Update(int16_t RateRef, int16_t RateAct, MyPID_t *Pid)
@@ -276,8 +276,8 @@ int16_t RateLoop_Update(int16_t RateRef, int16_t RateAct, MyPID_t *Pid)
 	else					{u += (((int32_t)RateAct - LastAct) * KdQ) >> Pid->QBits;}
 	LastAct = RateAct;
 
-	u = Lag_Update(u, First);			//一阶滞后：3Hz 处 -45°，高频压到 1/α
-	u = Lead_Update(u, First);			//一阶超前：0.5Hz 处 +45°、2.41 倍
+	u = Lag_Update(u, First);			//一阶滞后：1.32Hz 处 -45°，高频压到 1/5.828
+	u = Lead_Update(u, First);			//一阶超前：0.5Hz 处 +60°、3.732 倍
 
 	if (u >  BAL_CUR_MAX)	{u =  BAL_CUR_MAX;}
 	if (u < -BAL_CUR_MAX)	{u = -BAL_CUR_MAX;}
@@ -322,8 +322,7 @@ int16_t SpeedLoop_PitchUpdate(int16_t SpdRef, int16_t SpdAct, MyPID_t *Pid)
   * 参    数：Pid       PD 状态，调用方持有
   * 返 回 值：倾角指令，角度LSB，已按 Pid->OutMaxQ 限幅
   * 说    明：误差为正（落后于目标）时给出正倾角指令，车往前追，符号与速度环一致。
-  *           D 对误差本身差分，等价于老项目把 -E 塞进 Actual 通道：
-  *           那里 D=Kd×(PrevActual-Actual)=Kd×(E-Eprev)，此处直接写差分，结果相同。
+  *           D 直接对误差差分：D=Kd×(E-Eprev)。
   *           首拍只记误差不出 D，避免启动瞬间从 0 跳到当前误差算出一个假微分。
   */
 int16_t PositionLoop_Update(int32_t PosErr_mm, MyPID_t *Pid)
@@ -376,7 +375,7 @@ int16_t YawRate_FromGyro(int16_t GyroZ)
   *           → 偏航角速度（右转为正）变大。对象是正增益，
   *           所以误差按常规取 (目标-实测)，直接用 MyPID_Compute，
   *           不像直立角速度环那样要把 Ref/Act 对调。
-  *           反馈量现在是 1ms 更新的陀螺，不再是 50ms 一档的编码器差速；
+  *           反馈量采用 1ms 更新的陀螺；
   *           若出现高频抖动，先把 tkp 降下来——本环没有 D，不要靠加微分压。
   */
 int16_t YawLoop_Update(int16_t YawRef, int16_t YawAct, MyPID_t *Pid)
@@ -398,7 +397,7 @@ int16_t YawLoop_Update(int16_t YawRef, int16_t YawAct, MyPID_t *Pid)
   * 说    明：结构体存的是 Q12，上位机发的是 Q1000，所以先算一次 q = Q1000×4096/1000；
   *           后面每个名字只是把同一个 q 装进自己那一个字段，不碰其他字段，
   *           所以调 rkp 不会把 KdQ 清掉。先做范围钳位，防止手误发 1e9 导致乘法溢出。
-  *           tkp/tki 保留 07C 的短名，同时接受语义更清楚的 ykp/yki。
+  *           转向环短名为 tkp/tki，同时接受 ykp/yki。
   */
 uint8_t Balance_SetGain(const char *Name, int32_t ValQ1000,
                         MyPID_t *PidAng, MyPID_t *PidRate,

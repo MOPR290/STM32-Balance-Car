@@ -431,11 +431,11 @@ int main(void)
 	========================================================================*/
 	MyPID_Init(&PidCurL,  2844,  157,  0,    3600, 12);			//左轮电流环 PI，PM=90°（Kp=2.430 Ki=2686）
 	MyPID_Init(&PidCurR,  2844,  157,  0,    3600, 12);			//右轮电流环 PI，PM=90°（Kp=2.430 Ki=2686）
-	MyPID_Init(&PidAng,   20000, 0,    0,    BAL_RATE_MAX,  12);	//角度环 P，akp=4.883（KdQ 置 0）
+	MyPID_Init(&PidAng,   33000, 0,    0,    BAL_RATE_MAX,  12);	//角度环 P，akp=4.883（KdQ 置 0）
 MyPID_Init(&PidRate,  113,   1,    0,    BAL_CUR_MAX,   12);	//角速度环 PI，rkp=0.0276 rki=0.000244
 MyPID_Init(&PidYaw,   819,   8,    0,    BAL_YAW_CUR_MAX, 12);	//转向环 PI，tkp=0.200 tki=0.002（1ms）
-	MyPID_Init(&PidSpd,   36764, 1024, 0,    BAL_SPD_OUT_MAX, 12);	//速度环 PI，vkp=8.975 vki=0.250，输出限幅 ±10°
-	MyPID_Init(&PidPos,   3000,   0,    3500, BAL_SPD_OUT_MAX, 12);	//位置环 PD，poskp=0.488 poskd=0.366（每mm给0.49/0.37角度LSB）
+	MyPID_Init(&PidSpd,   36500, 312, 0,    BAL_SPD_OUT_MAX, 12);	//速度环 PI，vkp=8.975 vki=0.250，输出限幅 ±10°
+	MyPID_Init(&PidPos,   3000,   0,    10500, BAL_SPD_OUT_MAX, 12);	//位置环 PD，poskp=0.488 poskd=0.366（每mm给0.49/0.37角度LSB）
 	Serial_Init();			//USART1（PA9/PA10）9600，示波帧走TXE中断，可收摇杆包
 	CurAvg_Reset();			//滑动平均缓冲区用当前读数填满，避免上电后100ms内平均值偏小
 

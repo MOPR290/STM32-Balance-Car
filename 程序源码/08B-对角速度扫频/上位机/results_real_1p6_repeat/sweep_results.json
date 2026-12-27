@@ -1,0 +1,54 @@
+{
+  "meta": {
+    "time": "2026-12-26 19:50:11",
+    "mode": "ble C4:26:04:07:04:D0 (HC-04BLE FFE1, UART 9600)",
+    "freqs_mhz": [
+      1600
+    ],
+    "sweep_mode": "angle",
+    "measurement": "-omega_ref_to_current_command_phase_lag",
+    "amp_deg_cmd": 10.0,
+    "amp_x10_cmd": 100,
+    "amp_max_deg": 10.0,
+    "focus_lo_hz": 1.5,
+    "focus_hi_hz": 3.0,
+    "settle_cycles": 1.0,
+    "min_cycles": 3.0,
+    "skip": []
+  },
+  "rows": [
+    {
+      "f_hz": 1.6,
+      "omega_ref_amp_dps": 64.99280737169137,
+      "current_amp_ma": 249.5424517721192,
+      "omega_ref_amp_lsb": 7427.749413907585,
+      "current_amp_lsb": 249.5424517721192,
+      "omega_ref_phase_deg": 30.03323475134739,
+      "current_phase_deg": -95.99563957822387,
+      "phase_lag_deg": -53.971125670428734,
+      "H_mag": 0.03359597071286228,
+      "gain_ma_per_dps": 3.8395395100414036,
+      "omega_ref_coherent": true,
+      "omega_ref_cycles": 4.0,
+      "omega_ref_resid_pct": 6.816405573851791,
+      "current_resid_pct": 49.408375884513084,
+      "samples": 125,
+      "amp_deg_cmd": 10.0,
+      "amp_deg_used": 10.0,
+      "settle_ms": 625,
+      "cap_ms": 2500,
+      "cycles": 4.0,
+      "coherent_block_ms": 2500,
+      "expected_frames": 125,
+      "frames": 125,
+      "seq_gaps": 0,
+      "bad_chk": 11,
+      "status": "done"
+    }
+  ],
+  "summary": {
+    "focus_count": 1,
+    "focus_max_lag_deg": -53.971125670428734,
+    "focus_median_lag_deg": -53.971125670428734
+  }
+}

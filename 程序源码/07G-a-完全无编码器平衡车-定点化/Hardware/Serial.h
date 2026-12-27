@@ -52,6 +52,10 @@ void Serial_Printf(char *format, ...);
   返回1=本帧已启动发送，0=上一帧还没发完、本帧被丢弃*/
 uint8_t Serial_SendScope(int16_t Target, int16_t Speed);
 
+/*发送一段原始字节（LC 回执用），与示波帧共用 Serial_TxFrame/TXE 中断发送通道
+  返回1=已启动发送，0=上一帧还没发完或长度超过 SER_TX_LEN，由调用方重试*/
+uint8_t Serial_SendRaw(const uint8_t *Buf, uint8_t Len);
+
 /*解析摇杆包 [joystick,LH,LV,RH,RV]
   左摇杆 LV（前后）映射成目标转速 ±MAX_SPEED_RPM；
   右摇杆 RH（左右）映射成目标偏航角速度 ±BAL_YAW_SPD_MAX（0.1°/s，右转为正），

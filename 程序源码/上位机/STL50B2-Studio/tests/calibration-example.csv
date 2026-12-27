@@ -1,0 +1,6 @@
+kind,seconds,left,right,metres,degrees,gyro_integral,pitch
+still,10,0,0,0,0,2,0.5
+straight,8,7640,7650,1,0,1.6,0.5
+straight,8,-7640,-7650,-1,0,1.6,0.5
+turn,4,-1080,1081,0,90,90.8,0.5
+turn,4,1080,-1081,0,-90,-89.2,0.5

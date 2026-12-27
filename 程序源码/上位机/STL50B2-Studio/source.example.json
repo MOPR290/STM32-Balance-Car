@@ -1,0 +1,7 @@
+{
+  "url": "http://HOST:8787/api/stream",
+  "mode": "sse",
+  "path": "",
+  "layout": "polar",
+  "unit": "mm"
+}

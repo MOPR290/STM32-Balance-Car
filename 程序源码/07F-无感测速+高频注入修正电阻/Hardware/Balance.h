@@ -104,7 +104,7 @@
 #define BAL_TH_SIGN			(+1)
 
 /*---------------- 机械中值 ----------------*/
-#define BAL_MECH_CENTER		ATT_MECH_CENTER_LSB		/* 机械中值 +3.4°（角度LSB，前倾为正） */
+#define BAL_MECH_CENTER		ATT_MECH_CENTER_LSB		/* 机械中值 0°（角度LSB，前倾为正） */
 
 /*---------------- 限幅 ----------------*/
 #define BAL_SPD_OUT_MAX		1820		/* 速度环输出（倾角指令）限幅 ±10.0° */

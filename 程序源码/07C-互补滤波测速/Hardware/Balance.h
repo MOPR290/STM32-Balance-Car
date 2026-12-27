@@ -89,7 +89,7 @@
   要用它算加速度投影和陀螺增益），本文件只引用，不再写第二份。
   3.4° × 182.044 LSB/° = 618.95 → 619，反算 619×0.0054932 = 3.4003°。
   读数偏向反方向时把 Attitude.h 里那个宏改成 -619 即可。 */
-#define BAL_MECH_CENTER		ATT_MECH_CENTER_LSB		/* 机械中值 +3.4°（角度LSB，前倾为正） */
+#define BAL_MECH_CENTER		ATT_MECH_CENTER_LSB		/* 机械中值 0°（角度LSB，前倾为正） */
 
 /*---------------- 限幅 ----------------
   电流限幅作为 PID 的 OutMax 随增益一起在 User/main.c 里填，本模块只为

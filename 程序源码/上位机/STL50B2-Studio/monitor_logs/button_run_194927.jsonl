@@ -1,0 +1,3 @@
+{"kind": "armed", "board": {"enabled": true, "connected": true, "virtual": false, "bt": true, "free": true, "bt_tx": 1022, "bt_rx": 15230, "armed": true, "mode": "stop", "ready": true, "map_ok": true, "degraded": false, "axes": [0, 0], "seq": 4025384929, "a": true, "mcu": true, "telemetry": {"rpm": 23.0, "yaw": -6.9, "pitch": -0.3, "flags": 1, "age": 0.28}, "reason": ""}, "t": 1798112967.381}
+{"kind": "heartbeat_error", "msg": "无有效的当前路线", "t": 1798112967.398}
+{"kind": "page_lock", "reason": "心跳错误: 无有效的当前路线", "t": 1798112967.398}

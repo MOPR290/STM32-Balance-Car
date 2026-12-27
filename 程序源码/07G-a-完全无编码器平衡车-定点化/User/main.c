@@ -17,6 +17,7 @@
 #include "SpeedEstimator.h"
 #include "Attitude.h"
 #include "Balance.h"
+#include "LC.h"						//LC 二进制协议（雷达侧 ESP32 下发速度/转向）
 
 /*OLED和LED测试*/
 /*下载此段程序后，OLED屏幕上会显示一些测试内容，STM32板载的LED会以1s为周期闪烁*/
@@ -175,6 +176,7 @@ static int16_t PosCmdRaw;					//位置环输出，角度LSB，50ms刷新
 volatile int16_t BalYawRef;					//目标偏航角速度，0.1°/s（右摇杆，右转为正）
 volatile int16_t BalYawAct;					//实测偏航角速度，0.1°/s（GZ 换算，右转为正）
 volatile int16_t BalYawCmd;					//差动电流，mA（转向环输出，加左轮减右轮）
+static uint8_t LcOwned;						//1=当前速度/转向目标由 LC 指令驱动（掉线超时后回零）
 static MyPID_t PidYaw;						//转向环 PI 参数
 volatile uint16_t ISRTime;					//ISR退出时的TIM1计数值，即ISR占用时间（us）
 volatile uint8_t ISRError;					//最近500ms内是否有ISR执行超过1ms
@@ -428,12 +430,13 @@ int main(void)
 	========================================================================*/
 	MyPID_Init(&PidCurL,  2844,  157,  0,    3600, 12);			//左轮电流环 PI，PM=90°（Kp=2.430 Ki=2686）
 	MyPID_Init(&PidCurR,  2844,  157,  0,    3600, 12);			//右轮电流环 PI，PM=90°（Kp=2.430 Ki=2686）
-	MyPID_Init(&PidAng,   30000, 0,    0,    BAL_RATE_MAX,  12);	//角度环 P，akp=4.883（KdQ 置 0）
+	MyPID_Init(&PidAng,   33000, 0,    0,    BAL_RATE_MAX,  12);	//角度环 P，akp=4.883（KdQ 置 0）
 	MyPID_Init(&PidRate,  113,   1,    0,    BAL_CUR_MAX,   12);	//角速度环 PI，rkp=0.0276 rki=0.000244
 	MyPID_Init(&PidYaw,   819,   8,    0,    BAL_YAW_CUR_MAX, 12);	//转向环 PI，tkp=0.200 tki=0.002（1ms）
-	MyPID_Init(&PidSpd,   73000, 312, 0,    BAL_SPD_OUT_MAX, 12);	//速度环 PI，vkp=8.975 vki=0.250，输出限幅 ±10°
-	MyPID_Init(&PidPos,   3000,   0,    3500, BAL_SPD_OUT_MAX, 12);	//位置环 PD，poskp=0.488 poskd=0.366（每mm给0.49/0.37角度LSB）
+	MyPID_Init(&PidSpd,   36500, 312, 0,    BAL_SPD_OUT_MAX, 12);	//速度环 PI，vkp=8.975 vki=0.250，输出限幅 ±10°
+	MyPID_Init(&PidPos,   3000,   0,   10500, BAL_SPD_OUT_MAX, 12);	//位置环 PD，poskp=0.488 poskd=0.366（每mm给0.49/0.37角度LSB）
 	Serial_Init();			//USART1（PA9/PA10）9600，示波帧走TXE中断，可收摇杆包
+	LC_Init();				//LC 接收状态机清零（雷达侧 ESP32 下发速度/转向）
 	CurAvg_Reset();			//滑动平均缓冲区用当前读数填满，避免上电后100ms内平均值偏小
 
 	Timer_Init();			//定时器初始化，1ms定时中断一次（放在最后，保证前面模块都就绪）
@@ -441,6 +444,7 @@ int main(void)
 	while (1)
 	{
 		MainLoopCnt ++;				//主循环心跳；若这行不再增加，说明主循环被卡住/饿死
+		LC_Service();				//把待发的 LC 回执交给串口（上一帧没发完就下一圈再试）
 		OLED_Clear();				//先清显存，避免上一次的长字符串留下残影
 
 		KeyNum = Key_GetNum();		//获取键码，松手瞬间返回一次
@@ -532,6 +536,37 @@ int main(void)
 				SpdRefL = 0;
 				SpdRefR = 0;
 				BalYawRef = 0;			//掉线后也不能保持转向，偏航目标一起回中
+			}
+		}
+
+		/*---------------- LC 二进制协议（雷达侧 ESP32 → STM32） ----------------*/
+		/*只在直立页且直立环已运行时接管：速度轴 ±100 → ±38rpm（0.13m/s），
+		  转向轴 ±100 → ±57.3°/s（右转为正），并原样回类型 3 回执。
+		  未使能时不接管也不回执，上位机侧显示“等待双端零速确认”*/
+		{
+			int8_t LcSpd, LcTurn;
+			uint32_t LcSeq;
+			if (LC_TakeCmd(&LcSpd, &LcTurn, &LcSeq))
+			{
+				if (MenuState == MENU_BAL && BalEn)
+				{
+					SpdRefL = (int16_t)((int32_t)LcSpd * LC_SPD_FULL_RPM / 100);
+					SpdRefR = SpdRefL;
+					BalYawRef = (int16_t)((int32_t)LcTurn * LC_YAW_FULL_DEG10 / 100);
+					LC_SendReply(LcSeq, LcSpd, LcTurn);
+					LcOwned = 1;
+				}
+			}
+			if (LcOwned && !LC_IsActive())
+			{
+				/*超过 LC_ACTIVE_MS 没收到有效 CMD（A 板/无线掉线）：目标回零，防止保持最后指令*/
+				if (MenuState == MENU_BAL && BalEn)
+				{
+					SpdRefL = 0;
+					SpdRefR = 0;
+					BalYawRef = 0;
+				}
+				LcOwned = 0;
 			}
 		}
 
@@ -842,12 +877,16 @@ int main(void)
 		}
 
 		/*示波帧两列：目标转速(rpm，限速后控制目标的两轮平均)、
-		  实际转速(rpm，两轮平均)。仍按40Hz发（SerDue），TXE中断非阻塞发送。*/
+		  实际转速(rpm，两轮平均)。仍按40Hz发（SerDue），TXE中断非阻塞发送。
+		  LC 活跃时串口让给 LC 回执（9600 带宽不够两者共存），示波帧暂停*/
 		if (SerDue)
 		{
 			SerDue = 0;
-			Serial_SendScope((int16_t)(((int32_t)SpdRefCmdL + SpdRefCmdR) / 2),
-			                 (int16_t)(((int32_t)SpdActL + SpdActR) / 2));
+			if (!LC_IsActive())
+			{
+				Serial_SendScope((int16_t)(((int32_t)SpdRefCmdL + SpdRefCmdR) / 2),
+				                 (int16_t)(((int32_t)SpdActL + SpdActR) / 2));
+			}
 		}
 
 		/*OLED更新*/
@@ -890,6 +929,7 @@ void TIM1_UP_IRQHandler(void)
 			Key_Tick();			//调用按键模块的Tick函数，内部20ms采样一次
 			Serial_CmdTick();	//上位机指令保持计时，SER_CMD_TIMEOUT_MS=0时是空函数（无代码）
 			Serial_JoyTick();	//摇杆固定 0.1s 处理一次的节拍（100ms）
+			LC_Tick();			//LC 链路活跃计时递减（1ms）
 			/*示波帧仍按25ms(40Hz)发一次，与原来阻塞printf的发送节奏一致：
 			  9600下一帧21~22ms，留约3ms空闲，避免连续发送挤掉蓝牙/上位机接收*/
 			SerDiv += 1;

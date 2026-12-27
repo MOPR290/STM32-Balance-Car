@@ -746,6 +746,16 @@
               <FilePath>.\Hardware\Serial.h</FilePath>
             </File>
             <File>
+              <FileName>LC.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Hardware\LC.c</FilePath>
+            </File>
+            <File>
+              <FileName>LC.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Hardware\LC.h</FilePath>
+            </File>
+            <File>
               <FileName>BlueSerial.c</FileName>
               <FileType>1</FileType>
               <FilePath>.\Hardware\BlueSerial.c</FilePath>

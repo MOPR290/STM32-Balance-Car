@@ -1,0 +1,3 @@
+{"kind": "arm", "board": {"armed": true, "mode": "stop", "axes": [0, 0], "telemetry": {"rpm": 39.0, "yaw": 0.9, "pitch": -0.1, "flags": 1, "age": 0.09}}, "t": 1798113044.879}
+{"kind": "click", "button": "启动自主移动", "t": 1798113045.083}
+{"kind": "sensor_error", "code": 400, "msg": "无效导航请求", "t": 1798113045.768}

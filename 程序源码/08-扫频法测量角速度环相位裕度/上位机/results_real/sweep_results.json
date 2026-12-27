@@ -1,0 +1,343 @@
+{
+  "meta": {
+    "time": "2026-12-26 17:04:15",
+    "mode": "ble C4:26:04:07:04:D0 (HC-04BLE FFE1, UART 9600)",
+    "freqs_mhz": [
+      300,
+      600,
+      900,
+      1200,
+      1500,
+      1800,
+      2100,
+      2400,
+      2700,
+      3000,
+      3300,
+      3600,
+      3900,
+      4200,
+      4500,
+      4800
+    ],
+    "amp_dps_cmd": 30.0,
+    "amp_x10_cmd": 300,
+    "auto_amp": true,
+    "max_cur_mA": 1100.0,
+    "max_pitch_deg": 35.0,
+    "settle_cycles": 1.0,
+    "min_cycles": 3.0,
+    "skip": [
+      {
+        "f_hz": 0.3,
+        "reason": "abort(倾倒/超限) 仅收 0/500 帧"
+      },
+      {
+        "f_hz": 0.6,
+        "reason": "abort(倾倒/超限) 仅收 0/250 帧"
+      },
+      {
+        "f_hz": 0.9,
+        "reason": "abort(倾倒/超限) 仅收 0/500 帧"
+      },
+      {
+        "f_hz": 1.2,
+        "reason": "abort(倾倒/超限) 仅收 0/125 帧"
+      },
+      {
+        "f_hz": 1.5,
+        "reason": "abort(倾倒/超限) 仅收 0/100 帧"
+      },
+      {
+        "f_hz": 1.8,
+        "reason": "abort(倾倒/超限) 仅收 0/250 帧"
+      },
+      {
+        "f_hz": 2.1,
+        "reason": "abort(倾倒/超限) 仅收 0/500 帧"
+      },
+      {
+        "f_hz": 2.4,
+        "reason": "abort(倾倒/超限) 仅收 0/125 帧"
+      },
+      {
+        "f_hz": 2.7,
+        "reason": "abort(倾倒/超限) 仅收 0/500 帧"
+      },
+      {
+        "f_hz": 3.0,
+        "reason": "abort(倾倒/超限) 仅收 0/50 帧"
+      },
+      {
+        "f_hz": 3.3,
+        "reason": "abort(倾倒/超限) 仅收 0/500 帧"
+      },
+      {
+        "f_hz": 3.6,
+        "reason": "done 仅收 124/125 帧"
+      },
+      {
+        "f_hz": 3.9,
+        "reason": "abort(倾倒/超限) 仅收 0/500 帧"
+      },
+      {
+        "f_hz": 4.2,
+        "reason": "abort(倾倒/超限) 仅收 0/250 帧"
+      },
+      {
+        "f_hz": 4.5,
+        "reason": "abort(倾倒/超限) 仅收 0/100 帧"
+      },
+      {
+        "f_hz": 4.8,
+        "reason": "abort(倾倒/超限) 仅收 0/125 帧"
+      }
+    ]
+  },
+  "rows": [
+    {
+      "f_hz": 0.3,
+      "amp_dps_cmd": 30.0,
+      "amp_dps_used": 16.7,
+      "settle_ms": 3334,
+      "cap_ms": 10000,
+      "cycles": 3.0,
+      "coherent_block_ms": 10000,
+      "expected_frames": 500,
+      "frames": 0,
+      "seq_gaps": 0,
+      "bad_chk": 12,
+      "status": "abort",
+      "skip_reason": "abort(倾倒/超限) 仅收 0/500 帧"
+    },
+    {
+      "f_hz": 0.6,
+      "amp_dps_cmd": 30.0,
+      "amp_dps_used": 30.0,
+      "settle_ms": 1667,
+      "cap_ms": 5000,
+      "cycles": 3.0,
+      "coherent_block_ms": 5000,
+      "expected_frames": 250,
+      "frames": 0,
+      "seq_gaps": 0,
+      "bad_chk": 12,
+      "status": "abort",
+      "skip_reason": "abort(倾倒/超限) 仅收 0/250 帧"
+    },
+    {
+      "f_hz": 0.9,
+      "amp_dps_cmd": 30.0,
+      "amp_dps_used": 30.0,
+      "settle_ms": 1112,
+      "cap_ms": 10000,
+      "cycles": 9.0,
+      "coherent_block_ms": 10000,
+      "expected_frames": 500,
+      "frames": 0,
+      "seq_gaps": 0,
+      "bad_chk": 12,
+      "status": "abort",
+      "skip_reason": "abort(倾倒/超限) 仅收 0/500 帧"
+    },
+    {
+      "f_hz": 1.2,
+      "amp_dps_cmd": 30.0,
+      "amp_dps_used": 30.0,
+      "settle_ms": 834,
+      "cap_ms": 2500,
+      "cycles": 3.0,
+      "coherent_block_ms": 2500,
+      "expected_frames": 125,
+      "frames": 0,
+      "seq_gaps": 0,
+      "bad_chk": 12,
+      "status": "abort",
+      "skip_reason": "abort(倾倒/超限) 仅收 0/125 帧"
+    },
+    {
+      "f_hz": 1.5,
+      "amp_dps_cmd": 30.0,
+      "amp_dps_used": 30.0,
+      "settle_ms": 667,
+      "cap_ms": 2000,
+      "cycles": 3.0,
+      "coherent_block_ms": 2000,
+      "expected_frames": 100,
+      "frames": 0,
+      "seq_gaps": 0,
+      "bad_chk": 12,
+      "status": "abort",
+      "skip_reason": "abort(倾倒/超限) 仅收 0/100 帧"
+    },
+    {
+      "f_hz": 1.8,
+      "amp_dps_cmd": 30.0,
+      "amp_dps_used": 30.0,
+      "settle_ms": 556,
+      "cap_ms": 5000,
+      "cycles": 9.0,
+      "coherent_block_ms": 5000,
+      "expected_frames": 250,
+      "frames": 0,
+      "seq_gaps": 0,
+      "bad_chk": 12,
+      "status": "abort",
+      "skip_reason": "abort(倾倒/超限) 仅收 0/250 帧"
+    },
+    {
+      "f_hz": 2.1,
+      "amp_dps_cmd": 30.0,
+      "amp_dps_used": 30.0,
+      "settle_ms": 500,
+      "cap_ms": 10000,
+      "cycles": 21.0,
+      "coherent_block_ms": 10000,
+      "expected_frames": 500,
+      "frames": 0,
+      "seq_gaps": 0,
+      "bad_chk": 12,
+      "status": "abort",
+      "skip_reason": "abort(倾倒/超限) 仅收 0/500 帧"
+    },
+    {
+      "f_hz": 2.4,
+      "amp_dps_cmd": 30.0,
+      "amp_dps_used": 30.0,
+      "settle_ms": 500,
+      "cap_ms": 2500,
+      "cycles": 6.0,
+      "coherent_block_ms": 2500,
+      "expected_frames": 125,
+      "frames": 0,
+      "seq_gaps": 0,
+      "bad_chk": 12,
+      "status": "abort",
+      "skip_reason": "abort(倾倒/超限) 仅收 0/125 帧"
+    },
+    {
+      "f_hz": 2.7,
+      "amp_dps_cmd": 30.0,
+      "amp_dps_used": 30.0,
+      "settle_ms": 500,
+      "cap_ms": 10000,
+      "cycles": 27.0,
+      "coherent_block_ms": 10000,
+      "expected_frames": 500,
+      "frames": 0,
+      "seq_gaps": 0,
+      "bad_chk": 12,
+      "status": "abort",
+      "skip_reason": "abort(倾倒/超限) 仅收 0/500 帧"
+    },
+    {
+      "f_hz": 3.0,
+      "amp_dps_cmd": 30.0,
+      "amp_dps_used": 30.0,
+      "settle_ms": 500,
+      "cap_ms": 1000,
+      "cycles": 3.0,
+      "coherent_block_ms": 1000,
+      "expected_frames": 50,
+      "frames": 0,
+      "seq_gaps": 0,
+      "bad_chk": 12,
+      "status": "abort",
+      "skip_reason": "abort(倾倒/超限) 仅收 0/50 帧"
+    },
+    {
+      "f_hz": 3.3,
+      "amp_dps_cmd": 30.0,
+      "amp_dps_used": 30.0,
+      "settle_ms": 500,
+      "cap_ms": 10000,
+      "cycles": 33.0,
+      "coherent_block_ms": 10000,
+      "expected_frames": 500,
+      "frames": 0,
+      "seq_gaps": 0,
+      "bad_chk": 12,
+      "status": "abort",
+      "skip_reason": "abort(倾倒/超限) 仅收 0/500 帧"
+    },
+    {
+      "f_hz": 3.6,
+      "amp_dps_cmd": 30.0,
+      "amp_dps_used": 30.0,
+      "settle_ms": 500,
+      "cap_ms": 2500,
+      "cycles": 9.0,
+      "coherent_block_ms": 2500,
+      "expected_frames": 125,
+      "frames": 124,
+      "seq_gaps": 0,
+      "bad_chk": 16,
+      "status": "done",
+      "skip_reason": "done 仅收 124/125 帧"
+    },
+    {
+      "f_hz": 3.9,
+      "amp_dps_cmd": 30.0,
+      "amp_dps_used": 30.0,
+      "settle_ms": 500,
+      "cap_ms": 10000,
+      "cycles": 39.0,
+      "coherent_block_ms": 10000,
+      "expected_frames": 500,
+      "frames": 0,
+      "seq_gaps": 0,
+      "bad_chk": 12,
+      "status": "abort",
+      "skip_reason": "abort(倾倒/超限) 仅收 0/500 帧"
+    },
+    {
+      "f_hz": 4.2,
+      "amp_dps_cmd": 30.0,
+      "amp_dps_used": 30.0,
+      "settle_ms": 500,
+      "cap_ms": 5000,
+      "cycles": 21.0,
+      "coherent_block_ms": 5000,
+      "expected_frames": 250,
+      "frames": 0,
+      "seq_gaps": 0,
+      "bad_chk": 12,
+      "status": "abort",
+      "skip_reason": "abort(倾倒/超限) 仅收 0/250 帧"
+    },
+    {
+      "f_hz": 4.5,
+      "amp_dps_cmd": 30.0,
+      "amp_dps_used": 30.0,
+      "settle_ms": 500,
+      "cap_ms": 2000,
+      "cycles": 9.0,
+      "coherent_block_ms": 2000,
+      "expected_frames": 100,
+      "frames": 0,
+      "seq_gaps": 0,
+      "bad_chk": 12,
+      "status": "abort",
+      "skip_reason": "abort(倾倒/超限) 仅收 0/100 帧"
+    },
+    {
+      "f_hz": 4.8,
+      "amp_dps_cmd": 30.0,
+      "amp_dps_used": 30.0,
+      "settle_ms": 500,
+      "cap_ms": 2500,
+      "cycles": 12.0,
+      "coherent_block_ms": 2500,
+      "expected_frames": 125,
+      "frames": 0,
+      "seq_gaps": 0,
+      "bad_chk": 12,
+      "status": "abort",
+      "skip_reason": "abort(倾倒/超限) 仅收 0/125 帧"
+    }
+  ],
+  "summary": {
+    "direct_pm": null,
+    "extrapolated": null
+  }
+}

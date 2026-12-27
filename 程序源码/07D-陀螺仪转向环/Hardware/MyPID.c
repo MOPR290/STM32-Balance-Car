@@ -53,7 +53,7 @@ void MyPID_SetGain(MyPID_t *p, int32_t KpQ, int32_t KiQ, int32_t KdQ)
   * 返 回 值：输出量，工程单位
   * 说    明：纯定点；误差与三个系数相乘后都是Q格式，输出右移QBits还原
   *           微分项为 -Kd·ΔAct（微分先行），Ref 阶跃不产生微分尖峰；
-  *           抗饱和用“条件积分”：输出已顶到限幅、误差还在往同一个方向推时，本拍不累积。
+  *           抗饱和用“条件积分”，输出已顶到限幅、误差还在往同一个方向推时，本拍不累积。
   *           只做积分限幅不够用——积分停在满量程后，误差反向时仍要从头退回来，
   *           退的过程输出一直饱和，速度环会冲过头（实测 0→1400rpm 终值冲到 1501rpm）
   */
@@ -65,10 +65,7 @@ int32_t MyPID_Compute(MyPID_t *p, int32_t Ref, int32_t Act)
 	int32_t D = 0;								//微分项，Q格式
 	int32_t U;
 
-	/*微分先行：只对实测值微分，Ref 怎么跳都不产生微分尖峰。
-	  E 里含着 Ref，若按 (E-LastErr) 微分，速度环每 50ms 更新一次倾角指令，
-	  角度环每拍都会被打一记；只对 Act 微分则微分项始终连续。
-	  复位后的第一拍没有历史实测值可比，跳过微分只记值。*/
+	/*微分先行*/
 	if (p->FirstRun)
 	{
 		p->FirstRun = 0;
@@ -86,7 +83,7 @@ int32_t MyPID_Compute(MyPID_t *p, int32_t Ref, int32_t Act)
 	if (U > p->OutMaxQ)									//正向饱和
 	{
 		U = p->OutMaxQ;
-		if (E > 0)	{I = p->Integ;}						//误差还在往同方向推，冻结积分
+		if (E > 0)	{I = p->Integ;}						//误差还在往同方向增加，冻结积分
 	}
 	else if (U < -p->OutMaxQ)							//负向饱和
 	{

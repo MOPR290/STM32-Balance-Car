@@ -1,0 +1,2 @@
+﻿f_hz,amp_deg_cmd,amp_deg_used,settle_ms,cap_ms,cycles,coherent_block_ms,expected_frames,frames,seq_gaps,bad_chk,status,skip_reason,ref_amp_dps,act_amp_dps,T_mag_db,T_phase_deg,L_mag_db,L_phase_deg,L_mag,L_re,L_im,ref_phase_deg,act_phase_deg,ref_coherent,ref_cycles,ref_resid_pct,act_resid_pct,samples
+1.0,10.0,10.0,1000,3000,3.0,1000,150,150,21,10,done,丢帧 21,,,,,,,,,,,,,,,,

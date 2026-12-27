@@ -1,0 +1,42 @@
+{
+  "meta": {
+    "time": "2026-12-26 17:59:51",
+    "mode": "ble C4:26:04:07:04:D0 (HC-04BLE FFE1, UART 9600)",
+    "freqs_mhz": [
+      1000
+    ],
+    "sweep_mode": "angle",
+    "amp_deg_cmd": 3.0,
+    "amp_x10_cmd": 30,
+    "amp_max_deg": 5.0,
+    "settle_cycles": 1.0,
+    "min_cycles": 3.0,
+    "skip": [
+      {
+        "f_hz": 1.0,
+        "reason": "done 仅收 149/150 帧"
+      }
+    ]
+  },
+  "rows": [
+    {
+      "f_hz": 1.0,
+      "amp_deg_cmd": 3.0,
+      "amp_deg_used": 3.0,
+      "settle_ms": 1000,
+      "cap_ms": 3000,
+      "cycles": 3.0,
+      "coherent_block_ms": 1000,
+      "expected_frames": 150,
+      "frames": 149,
+      "seq_gaps": 0,
+      "bad_chk": 16,
+      "status": "done",
+      "skip_reason": "done 仅收 149/150 帧"
+    }
+  ],
+  "summary": {
+    "direct_pm": null,
+    "extrapolated": null
+  }
+}
