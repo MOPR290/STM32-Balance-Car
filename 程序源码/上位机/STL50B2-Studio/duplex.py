@@ -19,6 +19,7 @@ SPEED_FULL_RPM = 400
 JOG_FB_RPM = 100
 MAX_V = SPEED_FULL_RPM * RPM_TO_MS
 MAX_W = 1.0   # 满轴转角指令 ±1.0rad/s（±57.3°/s），与 STM32 07D 固件 LC_YAW_FULL_DEG10=573 对齐（上位机 w 单位即 rad/s）
+W_CMD_MAX = 2.0   # 上位机角速度指令限幅（rad/s）：增大控制律/航向环输出上限；超过满轴 MAX_W 时经 axes 归一化限到轴值 ±100
 # 点动 L/R 取满轴 42%（±0.42rad/s）
 JOG = {'F':(JOG_FB_RPM*RPM_TO_MS,0.), 'B':(-JOG_FB_RPM*RPM_TO_MS,0.),
        'L':(0.,.42*MAX_W), 'R':(0.,-.42*MAX_W)}

@@ -2,8 +2,8 @@
 import math
 import time
 from collections import deque
-from controller import (DT, TOLERANCE, V_MAX, W_MAX, clearance, dynamic_window, track,
-                        reverse_window, reverse_target)
+from controller import (DT, TOLERANCE, V_MAX, W_MAX, DUAL_KHEAD, DUAL_KHEAD_D, bound,
+                        clearance, dynamic_window, track, reverse_window, reverse_target)
 from heading import HeadingPD
 from planner import (N, MID, STEP, OPEN, OBS, walls, example, inflate, astar,
                      cell, crossed, metres, simplify)
@@ -87,6 +87,8 @@ class Navigation:
         self.heading=HeadingPD()
         self.heading_target=None
         self.heading_w=0.
+        self._yaw_delta=None          # 上一拍航向误差 δ，用于差分计算 dδ/dt
+        self._yaw_stamp=0.            # 上一拍 δ 的采样时刻（monotonic）
         self._ctrl_stamp=0.        # 上次实时控制刷新时刻（monotonic），用于 20Hz 节流
         self.heading_cmd=0.        # 点动转向的航向角指令（rad），初始 0°
         self.jog_pd=HeadingPD()
@@ -131,6 +133,7 @@ class Navigation:
         self.heading.reset()
         self.heading_target=None
         self.heading_w=0.
+        self._yaw_delta=None
         self._wait=0
         self._escape=None
         self._reverse=None
@@ -180,10 +183,11 @@ class Navigation:
                     grid[r][c]=OBS
                 self.build(grid)
         else:
-            # 地图未变化时保留已规划的串联轨迹，避免每圈扫描重复规划、逐途经点停顿
+            # 地图变化时重建距离场；原轨迹仍全程可通行则保留轨迹与途经点标记，
+            # 不逐帧重规划，途经点切换也就能沿用串联轨迹平滑过弯（见 build(keep)）
             grid=self.slam.grid()
             if self._base_grid is None or grid!=self._base_grid:
-                self.build(grid)
+                self.build(grid,keep=True)
         self.control()
         self._ctrl_stamp=time.monotonic()
         stalled=self.mission.stalled(pose,self.velocity)
@@ -197,11 +201,36 @@ class Navigation:
             elif self.recovery:
                 self.stop('blocked')
 
-    def build(self,grid):
+    def build(self,grid,keep=False):
+        if keep and self._path_open(grid):
+            # 新地图只在别处多看到空地/未知区：轨迹和 _route_marks 继续有效，不重规划
+            self._base_grid=[row[:] for row in grid]
+            self.field=inflate(grid,self.radius+self.margin*self._margin_scale)
+            self.grid=grid
+            return
         self._base_grid=[row[:] for row in grid]
         self.field=inflate(grid,self.radius+self.margin*self._margin_scale)
         self.grid=grid
         self.path=[]
+
+    def _path_open(self,grid):
+        """原轨迹的每一段是否仍全部落在新地图的可通行格内。"""
+        if len(self.path)<2:
+            return False
+        n=len(grid)
+        mid=self.slam.mid
+        for a,b in zip(self.path,self.path[1:]):
+            try:
+                ra,ca=cell(a,mid)
+                rb,cb=cell(b,mid)
+            except ValueError:
+                return False
+            if not (0<=ra<n and 0<=ca<n and 0<=rb<n and 0<=cb<n):
+                return False
+            for i,j in crossed((ra,ca),(rb,cb)):
+                if not (0<=i<n and 0<=j<n) or grid[i][j]!=OPEN:
+                    return False
+        return True
 
     def route(self,comfort=.35,weight=1.,simplify_comfort=.30,grid=None,field=None,goal_cell=None):
         """按给定代价/简化参数计算到目标的路线（米）；不可规划时返回空列表。"""
@@ -335,11 +364,11 @@ class Navigation:
         seg,t=progress
         return seg>index or (seg==index and t>0.)
 
-    def compute(self, pose=None):
+    def compute(self, pose=None, dt=None):
         pose = pose if pose is not None else self.slam.pose
         nearby=[p for p in self.slam.hits if math.dist(pose[:2],p)<1.35]
-        # 实时自主模式：双向量循迹直接给出角速度参考，直接下发 STM32 陀螺仪偏航环，
-        # 不再套上位机航向角 PD，消除雷达 7Hz 离散带来的相位滞后
+        # 实时自主模式：控制律 ω = k1·δ + k2·dδ/dt（δ 为期望航向减实际航向），直接下发
+        # STM32 陀螺仪偏航环，不再套上位机航向角 PD，也不经 dynamic_window 的候选评分与转向加速度限幅
         direct_yaw=(self.mode=='scan' and getattr(self,'source',None)=='live' and bool(self.path))
         if direct_yaw:
             target=track(pose,self.path,self.feedback[0],self.limits)[0]
@@ -347,11 +376,25 @@ class Navigation:
         args=(pose,self.feedback,self.path,self.field,self.radius,
               self.margin*self._margin_scale,nearby,self.limits,self.moving)
         out=(mpc(*args,pitch=self.odom[2] if self.odom else 0.) if self.controller=='mpc'
-             else dynamic_window(*args))
+             else dynamic_window(*args,command=self.velocity))
         if direct_yaw:
-            self.heading.error=wrap(self.heading_target-pose[2])
-            self.heading.rate=0.
-            self.heading_w=out['reference'][1]
+            delta=wrap(self.heading_target-pose[2])
+            now=time.monotonic()
+            elapsed=now-self._yaw_stamp if dt is None else dt
+            rate=0.
+            if self._yaw_delta is not None and .02<=elapsed<=.5:
+                rate=wrap(delta-self._yaw_delta)/elapsed   # dδ/dt，跨 ±π 时先环绕
+            # 只有有效周期才刷新差分基准，避免同一控制拍内的重试把 dt 拉到极小导致微分尖峰
+            if self._yaw_delta is None or elapsed>=.02:
+                self._yaw_delta=delta
+                self._yaw_stamp=now
+            wmax=self.limits[1]
+            w=bound(DUAL_KHEAD*delta + DUAL_KHEAD_D*rate, -wmax, wmax)
+            self.heading.error=delta
+            self.heading.rate=rate
+            self.heading_w=w
+            out['w']=w
+            out['reference'][1]=w
         return out
 
     def control(self):
@@ -524,7 +567,7 @@ class Navigation:
         self._ctrl_stamp = now
         x, y, a = self.slam.pose
         a = wrap(a + self.velocity[1] * min(step, .15))
-        out = self.compute((x, y, a))
+        out = self.compute((x, y, a), step)
         if not out['blocked']:
             self.velocity = out['v'], out['w']
         return True
@@ -660,7 +703,7 @@ class Navigation:
     def _hold(self):
         pose=self.slam.pose
         return dict(v=0.,w=0.,reference=[0.,0.],target=[pose[0],pose[1]],error=0.,
-                    candidates=0,accepted=0,prediction=[],blocked=False)
+                    candidates=0,accepted=0,prediction=[],peak_pitch=0.,blocked=False)
 
     def _ai_done(self,out):
         """记录一次成功恢复：接管当前输出并清空停顿计数。"""

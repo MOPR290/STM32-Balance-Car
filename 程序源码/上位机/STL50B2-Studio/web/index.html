@@ -4,10 +4,8 @@
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>巡迹 · LiDAR Studio</title>
 <link rel="icon" href="/mark.svg"><link rel="stylesheet" href="/style.css">
-<link rel="stylesheet" href="/navigation.css">
 <link rel="stylesheet" href="/autonomy.css">
 <script src="/app.js" defer></script>
-<script src="/navigation.js" defer></script>
 <script src="/autonomy.js" defer></script>
 </head>
 <body>
@@ -15,7 +13,6 @@
   <div class="brand"><img width="38" height="38" src="/mark.svg" alt="">巡迹 <span>LiDAR Studio</span></div>
   <div class="navtabs">
     <button id="cloudTab" aria-pressed="true">点云工作台</button>
-    <button id="planTab" aria-pressed="false" data-icon="route">自动寻路</button>
     <button id="loopTab" aria-pressed="false" data-icon="live">闭环导航</button>
   </div>
   <div class="actions">
@@ -97,49 +94,6 @@
   </div>
   <footer><span data-icon="mouse">滚轮缩放 · 拖动平移 · 悬停查看测点</span><span id="counter"></span></footer>
 </main>
-<section class="wrap" id="nav" hidden>
-  <div class="heading">
-    <div class="row"><h1>自动寻路</h1><span class="model">A* · 10 cm 栅格</span></div>
-    <div class="switch"><button id="example" aria-pressed="true">绕障示例</button><button id="fromScan" aria-pressed="false">当前点云</button></div>
-  </div>
-  <div class="layout">
-    <section class="panel viewer">
-      <div id="mapStage">
-        <canvas id="map" aria-label="自动寻路地图，向上为前，向左为左。点击设置目标或起点"></canvas>
-        <div class="mapTag" id="mapTag"></div>
-        <div class="mapTools"><button id="pickStart">设起点</button><button id="pickGoal" aria-pressed="true">设终点</button></div>
-        <div class="mapKey"><span>路线</span><span>障碍</span><span>膨胀区</span><span>未知</span></div>
-      </div>
-      <div class="navfoot">
-        <button id="drive" class="primary">模拟行驶</button>
-        <button id="gate">关闭通道</button>
-        <button id="autoPair" hidden>自动选点</button>
-        <span id="coords"></span><button id="resetPlan" class="plain" data-icon="reset">重置</button>
-      </div>
-    </section>
-    <aside>
-      <section class="panel card">
-        <div class="row cardhead"><h2 data-icon="route">规划结果</h2><button class="plain" id="explain">算法说明 ›</button></div>
-        <div id="planStatus" role="status">正在规划</div>
-        <div class="metrics">
-          <div><label>路线长度</label><strong id="length">—</strong><small>m</small></div>
-          <div><label>车体外净距下界</label><strong id="clearance">—</strong><small>m</small></div>
-          <div><label>搜索格数</label><strong id="expanded">—</strong><small>格</small></div>
-          <div><label>计算耗时</label><strong id="elapsed">—</strong><small>ms</small></div>
-        </div>
-      </section>
-      <section class="panel card settings">
-        <div class="row cardhead"><h2 data-icon="sliders">规划参数</h2><button class="plain" id="routeSave" data-icon="download">导出路线</button></div>
-        <div><div class="control"><label for="foot">模拟车体半径</label><output id="footValue"></output></div><input id="foot" type="range" min="5" max="70" value="15" step="5"></div>
-        <div><div class="control"><label for="padding">额外余量</label><output id="padValue"></output></div><input id="padding" type="range" min="0" max="40" value="0" step="5"></div>
-        <div class="control"><label for="showSearch">显示 A* 搜索区域</label><input id="showSearch" type="checkbox" role="switch" checked></div>
-        <div class="control"><label for="showRaw">对照原始栅格路径</label><input id="showRaw" type="checkbox" role="switch"></div>
-        <p id="planHint"></p>
-      </section>
-    </aside>
-  </div>
-  <footer><span>局部坐标 · X 向前，Y 向左 · 单位米</span><span>仅用于算法验证，无电机输出</span></footer>
-</section>
 <section class="wrap" id="autonomy" hidden>
   <div class="heading">
     <div class="row"><h1>闭环导航</h1><span class="model" id="algorithmName">SLAM · A* · DWA</span></div>
@@ -229,10 +183,14 @@
           <div><label>角速度指令</label><strong id="angular">—</strong><small>rad/s</small></div>
         </div>
       </section>
-      <section class="panel card" id="viewPanel">
-        <div class="row cardhead"><h2 data-icon="sliders">显示设置</h2></div>
+      <section class="panel card settings" id="viewPanel">
+        <div class="row cardhead"><h2 data-icon="sliders">仿真与显示</h2></div>
         <div class="control"><label for="viewRadius">显示半径</label><output id="viewRadiusValue"></output></div>
         <input id="viewRadius" type="range" min="1" max="15" value="8" step=".5">
+        <div class="control"><label for="foot">模拟车体半径</label><output id="footValue"></output></div>
+        <input id="foot" type="range" min="5" max="70" value="15" step="5">
+        <div class="control"><label for="padding">额外余量</label><output id="padValue"></output></div>
+        <input id="padding" type="range" min="0" max="40" value="0" step="5">
       </section>
       <section class="panel card settings" id="pipeline">
         <div class="row cardhead"><h2 data-icon="route">算法运行数据</h2><button class="plain" id="howLoop">原理 ›</button></div>

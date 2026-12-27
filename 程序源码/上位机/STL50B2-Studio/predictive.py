@@ -107,7 +107,9 @@ def mpc(pose,current,path,field,radius,margin,nearby,limits,moving=(),pitch=0.,t
             v,w=current
             angle,rate=math.radians(pitch),0.
             cost=peak=0.
-            for k in range(21):
+            # 与 dynamic_window 一致：前向视野须覆盖满速制动过程（1.0 m/s 需 25 拍减速），
+            # 原来 21 拍内刹不到零的候选全部被否决，MPC 只能以 0.04 m/s 蠕动、每几拍停顿。
+            for k in range(40):
                 if k in (0,4):
                     if k==0:
                         u,z=rv+dv,rw+dw

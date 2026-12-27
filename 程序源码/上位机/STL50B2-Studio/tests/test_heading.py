@@ -143,8 +143,8 @@ class HeadingInNavigationTest(unittest.TestCase):
         self.assertEqual(nav.heading_w, 0.)
 
     def test_live_scan_direct_yaw_rate(self):
-        """实时自主模式：直接用双向量循迹角速度参考，不经过航向角 PD。"""
-        from controller import DUAL_KHEAD, track
+        """实时自主模式：控制律 ω = k1·δ + k2·dδ/dt 直接下发，不经过航向角 PD。"""
+        from controller import DUAL_KHEAD, DUAL_KHEAD_D, track
         nav = Navigation('scan')
         nav.source = 'live'
         nav.slam.pose = [0., 0., 0.4]
@@ -158,9 +158,20 @@ class HeadingInNavigationTest(unittest.TestCase):
         out = nav.compute()
         _, delta, _, _, ref_w = track(nav.slam.pose, nav.path, nav.feedback[0], nav.limits)
         self.assertAlmostEqual(delta, -0.4, places=6)
-        self.assertAlmostEqual(ref_w, DUAL_KHEAD * delta, places=6)
-        self.assertAlmostEqual(out['reference'][1], ref_w, places=6)
+        wmax = nav.limits[1]
+        self.assertAlmostEqual(ref_w, max(-wmax, min(wmax, DUAL_KHEAD * delta)), places=6)
+        self.assertAlmostEqual(out['w'], ref_w, places=6)   # 首拍无差分基准，微分项为 0
         self.assertAlmostEqual(nav.heading_w, ref_w, places=6)
+        self.assertAlmostEqual(nav.heading.rate, 0., places=6)
+        # 第二拍 δ 变化：δ: -0.4 → -0.3，dδ/dt=+1.0 rad/s，微分项参与合成
+        nav.slam.pose = [0., 0., 0.3]
+        out = nav.compute(dt=.1)
+        rate = (.1) / .1
+        expected = max(-wmax, min(wmax, DUAL_KHEAD * (-0.3) + DUAL_KHEAD_D * rate))
+        self.assertAlmostEqual(nav.heading.rate, rate, places=6)
+        self.assertAlmostEqual(out['w'], expected, places=6)
+        self.assertAlmostEqual(out['reference'][1], expected, places=6)
+        self.assertAlmostEqual(nav.heading_w, expected, places=6)
 
     def test_control_fast_20hz_extrapolates_heading(self):
         """20Hz 高频刷新：用当前角速度外推车头朝向，不改动 SLAM 位姿。"""
@@ -183,9 +194,17 @@ class HeadingInNavigationTest(unittest.TestCase):
         self.assertLess(nav.velocity[1], 0.)       # 车头偏左 0.4 rad，应向右转回
         self.assertAlmostEqual(nav.slam.pose[2], 0.4)   # 不污染 SLAM 位姿
         w1 = nav.velocity[1]
+        e1 = nav.heading.error
         self.assertTrue(nav.control_fast(10. + 2 * CTRL_DT))
         self.assertLess(abs(nav.heading.error), 0.4)    # 外推后航向误差及时减小
-        self.assertLessEqual(nav.velocity[1], w1 + 1e-6)
+        # 控制律 ω = k1·δ + k2·dδ/dt：微分项按两拍 δ 差商计算后与比例项合成限幅
+        from controller import DUAL_KHEAD, DUAL_KHEAD_D
+        rate = wrap(nav.heading.error - e1) / CTRL_DT
+        self.assertAlmostEqual(nav.heading.rate, rate, places=5)
+        w2 = max(-nav.limits[1], min(nav.limits[1],
+                                     DUAL_KHEAD * nav.heading.error + DUAL_KHEAD_D * rate))
+        self.assertAlmostEqual(nav.velocity[1], w2, places=5)
+        self.assertLessEqual(abs(nav.velocity[1]), abs(w1) + 1e-6)   # 误差减小后转向量随之减小
 
 
 if __name__ == '__main__':

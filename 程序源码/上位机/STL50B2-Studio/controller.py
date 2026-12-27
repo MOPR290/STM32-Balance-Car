@@ -9,14 +9,15 @@ V_MAX, W_MAX = 1, 3.3
 V_REV = 1      # 倒车速度上限（m/s），约为前进上限的一半
 REVERSE_OFFSETS = (0., .45, -.45, .9, -.9)   # 车后候选方向相对车尾的偏角（rad）
 REVERSE_DISTS = (.45, .30)                    # 车后候选倒车距离（m）
-TOLERANCE = .08
-POS_KP = 10.9     # 位置环比例增益（1/s）：按剩余距离给出速度参考
-POS_KD = 4.7     # 位置环微分增益（s）：用接近速度作误差变化率，抑制到点超调
+TOLERANCE = .10   # 到达判定容差（m）：距目的地 10 cm 内即停止，避免在点附近反复绕圈
+POS_KP = 100.0   # 位置环比例增益（1/s）：按剩余距离给出速度参考
+POS_KD = 40.0    # 位置环微分增益（s）：用接近速度作误差变化率，抑制到点超调
 DUAL_K = 1.2     # 双向量循迹横向偏差增益（1/m）：修正角 = atan2(K·d, V)
 DUAL_VMIN = .12  # 低速保护：计算修正角时的最小速度（m/s），防止原地猛打方向
-DUAL_KFF = .20    # 曲率前馈增益：期望航向提前 K_FF·κ·L，抵消弯道稳态内切
+DUAL_KFF = 0.3    # 曲率前馈增益：期望航向提前 K_FF·κ·L，抵消弯道稳态内切
 DUAL_FF_MAX = .30  # 曲率前馈限幅（rad），避免尖角处过早转向切入障碍
-DUAL_KHEAD = 10.0   # 航向误差直接到陀螺仪角速度指令的增益（1/s），与上位机航向 PD 比例增益一致
+DUAL_KHEAD = 4.0   # k1：航向误差 δ 到陀螺仪角速度指令的比例增益（1/s）
+DUAL_KHEAD_D = 0  # k2：航向误差变化率 dδ/dt 到角速度指令的微分增益（s），阻尼逼近过冲
 
 
 def bound(v, lo, hi):
@@ -88,10 +89,19 @@ def track(pose, path, velocity, limits=(V_MAX, W_MAX)):
             best = (distance, i, p, arc + math.dist(a, p))
         arc += math.dist(a, b)
     error, i, proj, s = best
-    tx, ty, _ = segment_direction(path[i], path[i + 1])
-    nx, ny = -ty, tx                                  # 切向左法向
-    d = tx * (pos[1] - proj[1]) - ty * (pos[0] - proj[0])   # 左正右负
     lookahead = .35 + .38 * max(0., velocity)
+    # 用 [s, s+lookahead] 弦向代替单段切向：经过拐角节点（含途经点）时，期望航向随
+    # 前视点提前平滑转过去，不会在节点处整段跳变，导致车在途经点原地停顿再对准
+    ax, ay, _ = path_sample(path, s)
+    cx, cy, _ = path_sample(path, s + lookahead)
+    tx, ty = cx - ax, cy - ay
+    length = math.hypot(tx, ty)
+    if length < 1e-6:
+        tx, ty, _ = segment_direction(path[i], path[i + 1])
+    else:
+        tx, ty = tx / length, ty / length
+    nx, ny = -ty, tx                                  # 切向左法向
+    d = tx * (pos[1] - ay) - ty * (pos[0] - ax)       # 左正右负
     kappa = path_curvature(path, s, lookahead)
     speed = max(velocity, DUAL_VMIN)                  # 低速保护
     steer_x = tx * speed - nx * DUAL_K * d
@@ -108,10 +118,11 @@ def track(pose, path, velocity, limits=(V_MAX, W_MAX)):
     remaining = max(0., math.dist(pos, path[-1]) - .035)
     reference = POS_KP * remaining - POS_KD * max(0., velocity)
     v = min(vmax, max(0., reference), vmax / (1 + .38 * abs(kappa)))
+    w = bound(DUAL_KHEAD * delta, -wmax, wmax)
     if abs(delta) > .85:
-        v, w = 0., bound(DUAL_KHEAD * delta, -wmax, wmax)
-    else:
-        w = bound(DUAL_KHEAD * delta, -wmax, wmax)
+        # 大航向偏差按偏差线性减速而不是直接归零：0.85 rad 内不减速，1.4 rad 才停转，
+        # 过途经点转弯时保持慢速圆弧转过去，不必“停一下再原地转”
+        v *= max(0., 1. - (abs(delta) - .85) / .55)
     return target, delta, error, v, w
 
 
@@ -125,8 +136,13 @@ def clearance(field, x,y):
     return field[i][j]-math.hypot(x-(mid-i)*STEP,y-(mid-j)*STEP)
 
 
-def dynamic_window(pose, current, path, field, radius, margin, nearby=(), limits=(V_MAX,W_MAX), moving=(), turn_ref=None):
-    """Apply acceleration limits, collision and braking checks to pursuit commands."""
+def dynamic_window(pose, current, path, field, radius, margin, nearby=(), limits=(V_MAX,W_MAX), moving=(), turn_ref=None, command=None):
+    """Apply acceleration limits, collision and braking checks to pursuit commands.
+
+    current 为实测反馈（供 track 做阻尼/前视），command 为上一拍下发指令；
+    加速度窗口以 command 为基准：实车遥测有延迟、低速时抖动到 0，若锚定实测反馈，
+    每拍只能到 反馈+ACCEL*DT≈0.04m/s，速度永远爬不起来。
+    """
     if len(path) < 2:
         return dict(v=0., w=0., reference=[0., 0.], target=list(pose[:2]), error=0.,
                     candidates=0, accepted=0, prediction=[], blocked=True)
@@ -135,7 +151,8 @@ def dynamic_window(pose, current, path, field, radius, margin, nearby=(), limits
     if turn_ref is not None:
         ref_w=bound(turn_ref,-wmax,wmax)
     v,w=current
-    lo,hi=max(0.,v-ACCEL*DT),min(vmax,v+ACCEL*DT)
+    anchor_v=command[0] if command is not None else v
+    lo,hi=max(0.,anchor_v-ACCEL*DT),min(vmax,anchor_v+ACCEL*DT)
     l,r=max(-wmax,w-TURN_ACCEL*DT),min(wmax,w+TURN_ACCEL*DT)
     speeds=sorted({lo,(hi+lo)/2,hi,bound(ref_v,lo,hi)})
     turns=sorted({l+(r-l)*i/6 for i in range(7)}|{bound(ref_w,l,r),bound(0,l,r)})
@@ -157,7 +174,10 @@ def dynamic_window(pose, current, path, field, radius, margin, nearby=(), limits
             minimum=math.inf
             # Constant-curvature rollout, then brake to zero at the same curvature.
             test_speed=speed
-            for k in range(20):
+            # 前向视野须覆盖最大速度下的完整制动过程：k>=8 起每步减速 ACCEL*DT=0.04 m/s，
+            # 40 步内可刹停 32*0.04=1.28 m/s，覆盖 vmax=1.0 m/s；原 20 步只能刹停 0.48 m/s，
+            # 更高速度候选永远通不过制动检查，实际巡航速度被悄限死在 0.48 m/s。
+            for k in range(40):
                 if k>=8:
                     test_speed=max(0.,test_speed-ACCEL*DT)
                     if test_speed<=0:

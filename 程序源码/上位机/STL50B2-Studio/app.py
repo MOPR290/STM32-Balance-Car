@@ -16,7 +16,6 @@ from bt_link import DEFAULT_ADDRESS as BT_ADDRESS
 import diag
 from import_sample import SAMPLE
 from radar import Recording, demo
-from planner import plan
 from autonomy import CTRL_DT, Navigation
 from mapstore import MapStore
 from duplex import Board
@@ -26,8 +25,6 @@ from source import Live, normalize, snapshot
 ROOT = pathlib.Path(__file__).resolve().parent
 LIMIT = 16 * 1024 * 1024
 ASSETS = {'/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'),
-          '/navigation.js': ('navigation.js', 'text/javascript'),
-          '/navigation.css': ('navigation.css', 'text/css'),
           '/autonomy.js': ('autonomy.js', 'text/javascript'),
           '/autonomy.css': ('autonomy.css', 'text/css'),
           '/style.css': ('style.css', 'text/css'), '/mark.svg': ('mark.svg', 'image/svg+xml')}
@@ -78,20 +75,24 @@ class Sessions:
         """把实时流中尚未处理的扫描送进导航。调用方须持有 self.lock。"""
         stream=self.server.live.state(nav.last_index or 0)
         if stream['error']:
+            # 建图/定位只依赖雷达扫描，不依赖 STM32 控制链路。短暂丢帧、
+            # 串口重连或 STM32 掉线时保留地图和上一帧位姿，恢复后用 ICP 续上；
+            # 只有扫描匹配真正失败时 slam.update 才置 recover 并要求重定位。
             nav.stop('stale')
             nav.slam.status='stale'
-            if nav.slam.graph.frames:
-                nav.slam.recover=True
             nav.path=[]
         elif stream['scans']:
             live_board=isinstance(board,Board)
             if live_board:
-                from duplex import MAX_V, MAX_W
+                from duplex import MAX_V, MAX_W, W_CMD_MAX
                 link=board.info(key)
                 a,b=link['axes']
                 nav.following=link['armed'] and link['mode']=='auto'
-                nav.limits=(MAX_V,MAX_W)
-                nav.velocity=(a*MAX_V/100,-b*MAX_W/100)
+                nav.limits=(MAX_V,W_CMD_MAX)
+                if not nav.following:
+                    # 仅未接管时用实际下发轴值回显；自主跟随期间保留控制器的速度指令，
+                    # 否则每圈扫描都被“经 axes 缩放后的轴值”覆盖，DWA 加速度窗口锚点被拉低
+                    nav.velocity=(a*MAX_V/100,-b*MAX_W/100)
                 virtual=link['virtual']
             else:
                 virtual=False
@@ -467,16 +468,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data({'error':'无效导航请求'},code=400)
             if isinstance(result, dict) and result.get('error'):
                 diag.log('api', str(result['error'])[:100], action=(data or {}).get('action'))
-            return self.send_data(result)
-        if url.path == '/api/plan' and self.headers.get('X-Lidar-Plan') == '1':
-            try:
-                size = int(self.headers.get('Content-Length', 0))
-                if not 0 < size <= 512*1024:
-                    return self.send_error(413)
-                payload=json.loads(self.rfile.read(size))
-                result = plan(payload)
-            except (ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
-                return self.send_data({'error':'地图、车体或坐标参数无效'}, code=400)
             return self.send_data(result)
         if self.headers.get('X-Lidar-Import') != '1':
             return self.send_error(403)

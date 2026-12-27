@@ -22,10 +22,11 @@ class Algorithms(unittest.TestCase):
             self.assertGreater(side*target[1],0)
 
     def test_position_loop_damps_approach(self):
-        *_, slow, _ = track((0, 0, 0), [(0, 0), (.5, 0)], 0.)
-        *_, fast, _ = track((0, 0, 0), [(0, 0), (.5, 0)], .4)
-        *_, stop, _ = track((0, 0, 0), [(0, 0), (.5, 0)], 5.)
-        self.assertAlmostEqual(slow - fast, POS_KD * .4, places=6)
+        # 用末段小信号检验 P/D 线性关系：距离与速度都取在不触发 vmax 与零速限幅的区间内
+        *_, slow, _ = track((0, 0, 0), [(0, 0), (.04, 0)], 0.)
+        *_, fast, _ = track((0, 0, 0), [(0, 0), (.04, 0)], .01)
+        *_, stop, _ = track((0, 0, 0), [(0, 0), (.04, 0)], 5.)
+        self.assertAlmostEqual(slow - fast, POS_KD * .01, places=6)
         self.assertGreater(fast, 0.)
         self.assertEqual(stop, 0.)
 
@@ -147,6 +148,35 @@ class Algorithms(unittest.TestCase):
         self.assertFalse(stopped['path'])
         self.assertEqual(sessions.handle(dict(action='goal',session=a,value=[1,0]))['velocity'],(0,0))
 
+    def test_stream_gap_does_not_force_relocalization(self):
+        """STM32/串口短暂断开只应停止输出，恢复扫描后沿用原地图与位姿继续匹配。"""
+        from types import SimpleNamespace
+        class Link:
+            error='等待 B 板串口网关'
+            scans=[]
+            last=0.
+            def state(self, after):
+                return dict(error=self.error, scans=list(self.scans))
+        link=Link()
+        sessions=Sessions(SimpleNamespace(live=link))
+        nav=Navigation('scan')
+        nav.source='live'
+        nav.read_scan(1,laser((0,0,0),False))
+        nav.stamp=1.
+        nav.change('goal',[.5,0])
+        self.assertTrue(nav.slam.graph.frames)
+        sessions.sense('s',nav,link)
+        self.assertEqual(nav.slam.status,'stale')
+        self.assertFalse(nav.slam.recover)       # 不因短时断流置重定位标记
+        self.assertTrue(nav.slam.graph.frames)   # 地图与关键帧保留
+        link.error=''
+        link.scans=[dict(index=2,points=laser((0,0,0),False),timestamp=2.)]
+        sessions.sense('s',nav,link)
+        self.assertEqual(nav.slam.status,'tracking')
+        self.assertNotIn(nav.status,('unlocalized','stale'))
+        self.assertFalse(nav.slam.recover)
+        self.assertLess(math.dist(nav.slam.pose[:2],(0,0)),.02)
+
 
 class EndToEnd(unittest.TestCase):
     def test_waypoints_chain_into_single_trajectory(self):
@@ -160,12 +190,20 @@ class EndToEnd(unittest.TestCase):
         for point in points:
             self.assertTrue(any(abs(p[0]-point[0])<1e-6 and abs(p[1]-point[1])<1e-6 for p in nav.path))
         plans=nav.plans
+        path=nav.path
+        passed=0
         for _ in range(420):
             if nav.status!='running':
                 break
             nav.step()
+            if nav.mission.completed>passed:
+                passed=nav.mission.completed
+                # 通过途经点只切换任务标记，不重建轨迹、不重新规划、不把速度清零
+                self.assertIs(nav.path,path)
+                self.assertGreater(nav.velocity[0],.05)
         self.assertEqual(nav.status,'arrived')
         self.assertEqual(nav.mission.completed,2)
+        self.assertEqual(passed,2)
         # 初始轨迹已串联全部途经点（见上方断言）；途中若因空间不足主动避让，允许额外重规划
         self.assertGreaterEqual(nav.plans,plans)
         self.assertLess(math.dist(nav.truth[:2],points[-1]),.10)
@@ -186,7 +224,7 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(nav.status,'arrived')
         self.assertEqual(nav.goal,goal)
         self.assertEqual(nav.velocity,(0,0))
-        self.assertLess(math.dist(nav.truth[:2],goal),.10)
+        self.assertLess(math.dist(nav.truth[:2],goal),.12)   # 10cm 到达容差 + 定位误差
         self.assertGreater(nav.min_gap,nav.margin)
         self.assertLess(math.dist(nav.slam.pose[:2],nav.truth[:2]),.04)
         print(f'{event or mode}: {nav.ticks} ticks, goal error {math.dist(nav.truth[:2],goal):.3f} m, min gap {nav.min_gap:.3f} m')

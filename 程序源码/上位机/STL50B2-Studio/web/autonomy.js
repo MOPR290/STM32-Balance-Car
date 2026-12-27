@@ -255,6 +255,7 @@
         for(const id of ['loopGate','boxMode'])$(id).hidden=!sim||blind;
         $('loopRate').hidden=!sim;
         $('foot').value=Math.round(state.radius*100);$('padding').value=Math.round(state.margin*100);
+        bodySettings();
         if(!sim&&!isLive){
           scanMeta=state.recording||await api('/api/meta');
           load(scanMeta);if(playing)$('play').click();
@@ -269,7 +270,6 @@
   }
   function enter(){
     if(active())return;
-    if(!$('nav').hidden)$('cloudTab').click();
     document.body.classList.add('planning');$('cloud').hidden=true;panel.hidden=false;
     pressed('cloudTab',false);pressed('loopTab',true);
     refreshLink();
@@ -290,7 +290,7 @@
     $('cloud').hidden=false;document.body.classList.remove('planning');
     pressed('loopTab',false);pressed('cloudTab',true);metrics();
   }
-  for(const id of ['cloudTab','planTab'])$(id).addEventListener('click',exit,true);
+  $('cloudTab').addEventListener('click',exit,true);
   $('simMode').onclick=()=>reset(true);$('slamMode').onclick=()=>reset(false);
   $('blindMode').onclick=()=>reset(true,true);
   $('restart').onclick=()=>reset(sim,blind);
@@ -343,6 +343,13 @@
   }
   $('viewRadius').oninput=viewSettings;
   progress('viewRadius');set('viewRadiusValue',viewRadius+' m');
+  function bodySettings(){
+    for(const [slider,label] of [['foot','footValue'],['padding','padValue']]){
+      progress(slider);set(label,$(slider).value+' cm');
+    }
+  }
+  $('foot').oninput=$('padding').oninput=bodySettings;
+  bodySettings();
   $('boxMode').onclick=()=>{
     append=false;pressed('appendGoal',false);
     if(state?.box){change('box',null);return}
@@ -384,7 +391,7 @@
   $('previousMap').onclick=()=>reset(false,false,true,true);
   $('howLoop').onclick=()=>modal('闭环导航的每一步',
     '<p><b>定位与建图</b>　点到线 ICP 将新扫描与地图匹配。新鲜轮速与陀螺仪遥测可用于 EKF 融合。恢复地图时以 AMCL 辅助跟踪。</p>'+
-    '<p><b>全局规划</b>　目标固定在首圈坐标系。仿真使用已知底图叠加观测，雷达建图只在累计观测的区域规划。车体半径与余量沿用自动寻路页，重置生效。</p>'+
+    '<p><b>全局规划</b>　目标固定在首圈坐标系。仿真使用已知底图叠加观测，雷达建图只在累计观测的区域规划。车体半径与余量在右侧「仿真与显示」中设置，重置后生效。</p>'+
     '<p><b>路径跟踪与避障</b>　可选择 A* 或 D* Lite。Pure Pursuit 求参考转向，DWA 或 MPC 对照地图和动态目标预测筛选速度。MPC 还估计俯仰响应。</p>'+
     '<p><b>回环与恢复</b>　重访时匹配历史关键帧并优化位姿图。加载地图后，先用新扫描寻找唯一匹配，再按保存的目标规划。</p>'+
     '<p><b>反馈</b>　每次扫描重新定位。无路径或定位失效时停止自主跟踪。文件和 SSE 仅预览，实车命令需双向串口与手动启用。</p>');

@@ -46,7 +46,8 @@ class Advanced(unittest.TestCase):
                 n.change('gate',None)
             if n.status!='running':
                 break
-            self.assertLess(n.out['peak_pitch'],9)
+            # 倒车/原地保持等非 MPC 候选输出不含俯仰预测，按 0 处理
+            self.assertLess(n.out.get('peak_pitch',0.),9)
             n.step()
         self.assertEqual(n.status,'arrived')
         self.assertGreater(n.search.repairs,0)

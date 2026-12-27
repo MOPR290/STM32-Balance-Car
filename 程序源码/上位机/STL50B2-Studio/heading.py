@@ -6,9 +6,9 @@
 """
 import math
 
-HEADING_KP = 4.0        # 比例增益：rad/s 每 rad 角度误差（12-24 由 2.0 翻倍）
-HEADING_KD = 0.8       # 微分增益：抑制角度误差变化过快（12-24 由 0.40 翻倍）
-HEADING_LIMIT = 1.0     # 输出限幅 ±1.0rad/s（±57.3°/s），与 STM32 07D 固件 LC_YAW_FULL_DEG10=573 对齐
+HEADING_KP = 2.0        # 比例增益：rad/s 每 rad 角度误差（12-27 由 4.0 减半）
+HEADING_KD = 0.4       # 微分增益：抑制角度误差变化过快（12-27 由 0.8 翻倍）
+HEADING_LIMIT = 2.0     # 输出限幅 ±2.0rad/s（12-27 由 ±1.0 提高，放宽比例线性区；下发仍经 LC 转向轴 ±100 限幅）
 
 
 def wrap(angle):
